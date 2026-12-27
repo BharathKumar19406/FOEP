@@ -1,5 +1,3 @@
-# src/foep/normalize/__init__.py
-
 """
 Normalization layer for FOEP.
 Converts raw artefacts into structured, schema-compliant evidence objects.

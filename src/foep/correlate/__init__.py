@@ -1,5 +1,3 @@
-# src/foep/correlate/__init__.py
-
 """
 Correlation engine for FOEP.
 Links entities across forensic and OSINT datasets using graph-based modeling.

@@ -1,5 +1,3 @@
-# tests/unit/test_redactor.py
-
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -17,8 +15,6 @@ class TestRedactorBasic:
         text = "Contact admin@company.com or user@gmail.com for help"
         result = redactor.redact_text(text)
         
-        # Company email should be preserved if not in blocklist
-        # Gmail should be redacted
         assert "admin@company.com" in result
         assert "[REDACTED_EMAIL]" in result
         assert "user@gmail.com" not in result
@@ -30,7 +26,6 @@ class TestRedactorBasic:
         text = "Server at 192.168.1.100 and external 8.8.8.8"
         result = redactor.redact_text(text)
         
-        # Both IPs should be redacted when preserve_internal_ips=False
         assert "[REDACTED_IP]" in result
         assert "192.168.1.100" not in result
         assert "8.8.8.8" not in result
@@ -42,7 +37,6 @@ class TestRedactorBasic:
         text = "Internal 192.168.1.100, loopback 127.0.0.1, external 8.8.8.8"
         result = redactor.redact_text(text)
         
-        # Internal IPs preserved, external redacted
         assert "192.168.1.100" in result
         assert "127.0.0.1" in result
         assert "[REDACTED_IP]" in result
@@ -58,7 +52,6 @@ class TestRedactorBasic:
         text = "Emails: user@company.com, admin@internal.org, hacker@gmail.com"
         result = redactor.redact_text(text)
         
-        # Allowlisted domains preserved, others redacted
         assert "user@company.com" in result
         assert "admin@internal.org" in result
         assert "[REDACTED_EMAIL]" in result
@@ -74,7 +67,6 @@ class TestRedactorBasic:
         text = "Emails: user@company.com, hacker@gmail.com, spam@yahoo.com"
         result = redactor.redact_text(text)
         
-        # Blocklisted domains redacted, others preserved
         assert "user@company.com" in result
         assert "[REDACTED_EMAIL]" in result
         assert "hacker@gmail.com" not in result
@@ -123,7 +115,6 @@ class TestRedactorEvidence:
         
         redacted = redactor.redact_evidence(evidence)
         
-        # Check metadata redaction
         assert "john@gmail.com" not in redacted.metadata["message"]
         assert "[REDACTED_EMAIL]" in redacted.metadata["message"]
         assert "8.8.8.8" not in redacted.metadata["original_ip"]
@@ -137,11 +128,9 @@ class TestRedactorNames:
     @patch('foep.report.redactor.spacy.load')
     def test_redact_names_with_spacy(self, mock_spacy_load):
         """Test name redaction using mocked spaCy."""
-        # Mock spaCy NLP pipeline
         mock_nlp = MagicMock()
         mock_doc = MagicMock()
         
-        # Mock entities
         mock_person_ent = MagicMock()
         mock_person_ent.label_ = "PERSON"
         mock_person_ent.text = "John Doe"
@@ -163,23 +152,21 @@ class TestRedactorNames:
         text = "Contact John Doe at Google for assistance"
         result = redactor.redact_text(text)
         
-        # Person name should be redacted, known org preserved
         assert "[REDACTED_NAME]" in result
         assert "John Doe" not in result
-        assert "Google" in result  # Known org not redacted
+        assert "Google" in result
 
     @patch('foep.report.redactor.spacy.load')
     def test_redact_names_spacy_not_installed(self, mock_spacy_load):
         """Test name redaction when spaCy is not available."""
         mock_spacy_load.side_effect = ImportError("spaCy not installed")
         
-        # Should not raise error, just disable name redaction
         redactor = Redactor(redact_names=True)
-        assert redactor.redact_names == False  # Automatically disabled
+        assert redactor.redact_names == False
         
         text = "Contact John Doe for help"
         result = redactor.redact_text(text)
-        assert result == text  # No redaction performed
+        assert result == text
 
 
 class TestRedactorUsernames:
@@ -187,12 +174,11 @@ class TestRedactorUsernames:
 
     def test_redact_usernames_disabled_by_default(self):
         """Test that username redaction is disabled by default."""
-        redactor = Redactor()  # Default: redact_usernames=False
+        redactor = Redactor()
         
         text = "Username: attacker123 found in logs"
         result = redactor.redact_text(text)
         
-        # Username should NOT be redacted by default (for attribution)
         assert "attacker123" in result
         assert "[REDACTED_USERNAME]" not in result
 
@@ -203,7 +189,6 @@ class TestRedactorUsernames:
         text = "Username: attacker123 and admin_user"
         result = redactor.redact_text(text)
         
-        # Usernames should be redacted
         assert "[REDACTED_USERNAME]" in result
         assert "attacker123" not in result
         assert "admin_user" not in result
@@ -212,12 +197,10 @@ class TestRedactorUsernames:
         """Test username redaction heuristics."""
         redactor = Redactor(redact_usernames=True)
         
-        # Valid usernames should be redacted
         assert "[REDACTED_USERNAME]" in redactor.redact_text("user: john_doe123")
         
-        # Invalid usernames should be preserved
-        assert "12345" in redactor.redact_text("ID: 12345")  # Pure numbers
-        assert "system admin" in redactor.redact_text("Role: system admin")  # Contains spaces
+        assert "12345" in redactor.redact_text("ID: 12345")
+        assert "system admin" in redactor.redact_text("Role: system admin")
 
 
 class TestRedactorCustomPatterns:
@@ -234,10 +217,9 @@ class TestRedactorCustomPatterns:
         text = "Card: 1234-5678-9012-3456 and email user@test.com"
         result = redactor.redact_text(text)
         
-        # Credit card should be redacted with generic marker
         assert "[REDACTED]" in result
         assert "1234-5678-9012-3456" not in result
-        assert "user@test.com" in result  # Email not redacted (default disabled)
+        assert "user@test.com" in result
 
 
 class TestRedactorEdgeCases:
@@ -278,11 +260,9 @@ class TestRedactorEdgeCases:
         
         redacted = redactor.redact_evidence(evidence)
         
-        # Nested dict redaction
         assert "deep@test.com" not in str(redacted.metadata)
         assert "[REDACTED_EMAIL]" in str(redacted.metadata)
         
-        # List redaction
         list_field = redacted.metadata["list_field"]
         assert all("[REDACTED_EMAIL]" in item for item in list_field)
 

@@ -1,4 +1,3 @@
-# src/foep/threat/__init__.py
 """FOEP Threat Intelligence module."""
 
 from .threat_schema import (

@@ -1,4 +1,3 @@
-# src/foep/threat/forensic_verdict_template.py
 """Jinja2 template generator for forensic verdicts."""
 
 from typing import Dict, Any

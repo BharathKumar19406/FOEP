@@ -1,5 +1,3 @@
-# src/foep/core/config.py
-
 import logging
 import os
 from pathlib import Path
@@ -113,25 +111,21 @@ class FOEPConfig(BaseModel):
         if not isinstance(v, dict):
             v = {}
 
-        # GitHub
         if "GITHUB_API_TOKEN" in os.environ:
             v["api_token"] = os.environ["GITHUB_API_TOKEN"]
         if "GITHUB_ENABLED" in os.environ:
             v["enabled"] = os.environ["GITHUB_ENABLED"].lower() in ("true", "1", "yes")
 
-        # Twitter
         if "TWITTER_BEARER_TOKEN" in os.environ:
             v["bearer_token"] = os.environ["TWITTER_BEARER_TOKEN"]
         if "TWITTER_ENABLED" in os.environ:
             v["enabled"] = os.environ["TWITTER_ENABLED"].lower() in ("true", "1", "yes")
 
-        # HIBP
         if "HIBP_API_KEY" in os.environ:
             v["api_key"] = os.environ["HIBP_API_KEY"]
         if "HIBP_ENABLED" in os.environ:
             v["enabled"] = os.environ["HIBP_ENABLED"].lower() in ("true", "1", "yes")
 
-        # DeHashed
         if "DEHASHED_EMAIL" in os.environ:
             v["email"] = os.environ["DEHASHED_EMAIL"]
         if "DEHASHED_API_KEY" in os.environ:
@@ -143,7 +137,6 @@ class FOEPConfig(BaseModel):
                 "yes",
             )
 
-        # Neo4j
         if "NEO4J_URI" in os.environ:
             v["neo4j.uri"] = os.environ["NEO4J_URI"]
         if "NEO4J_USERNAME" in os.environ:
@@ -185,7 +178,6 @@ def load_config(config_path: Optional[Union[str, Path]] = None) -> FOEPConfig:
     # Create config instance (env vars override file)
     config = FOEPConfig(**config_data)
 
-    # Log non-secret settings for debugging
     logger.debug("FOEP configuration loaded with settings:")
     logger.debug(f"  GitHub enabled: {config.github.enabled}")
     logger.debug(f"  Twitter enabled: {config.twitter.enabled}")

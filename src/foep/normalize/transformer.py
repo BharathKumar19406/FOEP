@@ -1,5 +1,3 @@
-# src/foep/normalize/transformer.py
-
 import hashlib
 import json
 import logging
@@ -42,12 +40,10 @@ class EvidenceNormalizer:
         Yields:
             Validated Evidence objects.
         """
-        # Parse if string
         if isinstance(raw_input, str):
             try:
                 data = json.loads(raw_input)
             except json.JSONDecodeError:
-                # Treat as raw log line
                 data = {"raw_message": raw_input}
         else:
             data = raw_input
@@ -56,14 +52,12 @@ class EvidenceNormalizer:
             logger.warning(f"Skipping non-dict input from {source}")
             return
 
-        # Determine credibility
         score = (
             credibility_score
             if credibility_score is not None
             else self._infer_credibility(source)
         )
 
-        # Extract entities based on observation type
         if observation_type == ObservationType.LOG_ARTIFACT:
             yield from self._normalize_log_artefact(data, source, score)
         elif observation_type == ObservationType.OSINT_POST:
@@ -73,7 +67,6 @@ class EvidenceNormalizer:
         elif observation_type == ObservationType.OSINT_CODE:
             yield from self._normalize_code_snippet(data, source, score)
         else:
-            # Generic fallback: treat top-level string values as COMMAND_LINE
             yield from self._normalize_generic(data, source, score)
 
     def _infer_credibility(self, source: str) -> int:
@@ -84,11 +77,10 @@ class EvidenceNormalizer:
             "log_parser",
             "sysmon",
             "plaso",
-            "test_logger",  # For testing
+            "test_logger",
         }
         if source in internal_sources:
             return 100
-        # OSINT sources handled by credibility/scorer.py later
         return self.default_credibility
 
     def _normalize_log_artefact(
@@ -111,7 +103,6 @@ class EvidenceNormalizer:
     def _normalize_osint_post(
         self, data: Dict[str, Any], source: str, score: int
     ) -> Generator[Evidence, None, None]:
-        # Try to extract structured entities
         username = data.get("username") or data.get("user")
         email = data.get("email")
         content = (
@@ -225,7 +216,6 @@ class EvidenceNormalizer:
     def _normalize_generic(
         self, data: Dict[str, Any], source: str, score: int
     ) -> Generator[Evidence, None, None]:
-        # Emit each string value as COMMAND_LINE
         for key, value in data.items():
             if isinstance(value, str) and value.strip():
                 yield Evidence(
@@ -240,7 +230,6 @@ class EvidenceNormalizer:
                 )
 
 
-# --- PUBLIC INTERFACE ---
 def normalize_raw_input(
     raw_input: Union[Dict[str, Any], str],
     source: str,

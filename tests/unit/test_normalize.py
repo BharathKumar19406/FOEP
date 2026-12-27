@@ -1,5 +1,3 @@
-# tests/unit/test_normalize.py
-
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +32,6 @@ class TestEvidenceSchema:
 
     def test_evidence_id_validation(self):
         """Test evidence_id format validation."""
-        # Valid ID
         valid = Evidence(
             evidence_id="source::key",
             entity_type=EntityType.IP,
@@ -45,7 +42,6 @@ class TestEvidenceSchema:
         )
         assert valid.evidence_id == "source::key"
 
-        # Invalid ID (no ::)
         with pytest.raises(ValueError, match="must be in format"):
             Evidence(
                 evidence_id="invalid_id",
@@ -58,7 +54,6 @@ class TestEvidenceSchema:
 
     def test_entity_value_validation(self):
         """Test entity_value validation."""
-        # Valid value
         valid = Evidence(
             evidence_id="test::1",
             entity_type=EntityType.USERNAME,
@@ -69,7 +64,6 @@ class TestEvidenceSchema:
         )
         assert valid.entity_value == "user123"
 
-        # Empty value
         with pytest.raises(ValueError, match="must not be empty"):
             Evidence(
                 evidence_id="test::2",
@@ -82,7 +76,6 @@ class TestEvidenceSchema:
 
     def test_credibility_score_bounds(self):
         """Test credibility_score range validation."""
-        # Valid scores
         Evidence(
             evidence_id="test::3",
             entity_type=EntityType.IP,
@@ -100,7 +93,6 @@ class TestEvidenceSchema:
             credibility_score=100
         )
 
-        # Invalid scores
         with pytest.raises(ValueError):
             Evidence(
                 evidence_id="test::5",
@@ -131,7 +123,6 @@ class TestEvidenceSchema:
             credibility_score=80
         )
         
-        # Attempt to modify should raise error (ValidationError in Pydantic 2.0)
         with pytest.raises(ValidationError, match="frozen_instance"):
             evidence.entity_value = "new@example.com"
 
@@ -186,7 +177,6 @@ class TestHashUtils:
     def test_compute_sha256_large_file(self, tmp_path):
         """Test SHA-256 computation for large files (incremental reading)."""
         test_file = tmp_path / "large.bin"
-        # Create 1MB file
         large_content = b"x" * (1024 * 1024)
         test_file.write_bytes(large_content)
         
@@ -223,7 +213,7 @@ class TestEvidenceNormalizer:
         assert ev.entity_type == EntityType.COMMAND_LINE
         assert "john logged in" in ev.entity_value
         assert ev.source == "test_logger"
-        assert ev.credibility_score == 100  # Internal source
+        assert ev.credibility_score == 100
 
     def test_normalize_osint_post(self):
         """Test normalization of OSINT posts."""
@@ -241,7 +231,7 @@ class TestEvidenceNormalizer:
             observation_type=ObservationType.OSINT_POST
         ))
         
-        assert len(evidence_list) == 3  # username, email, post
+        assert len(evidence_list) == 3
         
         usernames = [ev for ev in evidence_list if ev.entity_type == EntityType.USERNAME]
         emails = [ev for ev in evidence_list if ev.entity_type == EntityType.EMAIL]
@@ -272,7 +262,7 @@ class TestEvidenceNormalizer:
             observation_type=ObservationType.OSINT_BREACH
         ))
         
-        assert len(evidence_list) == 3  # email, username, breach
+        assert len(evidence_list) == 3
         
         breach_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.BREACH)
         assert breach_ev.entity_value == "CompanyDB"
@@ -297,7 +287,6 @@ class TestEvidenceNormalizer:
         """Test normalization of invalid input types."""
         normalizer = EvidenceNormalizer()
         
-        # Non-dict, non-string input
         evidence_list = list(normalizer.normalize(
             123,
             source="test",
@@ -315,7 +304,7 @@ class TestEvidenceNormalizer:
             observation_type=ObservationType.OSINT_POST
         )
         
-        assert len(evidence_list) == 3  # username, email, and aggregated post
+        assert len(evidence_list) == 3
         assert all(isinstance(ev, Evidence) for ev in evidence_list)
         usernames = [ev for ev in evidence_list if ev.entity_type == EntityType.USERNAME]
         assert len(usernames) == 1

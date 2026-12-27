@@ -138,7 +138,7 @@ class DumpStarCollector:
                 for leak in results.get("leaks", []):
                     yield Evidence(
                         evidence_id=f"dumpstar_phone::{phone}_{leak.get('id')}",
-                        entity_type=EntityType.USERNAME,  # Using USERNAME as placeholder
+                        entity_type=EntityType.USERNAME,
                         entity_value=phone,
                         observation_type=ObservationType.OSINT_BREACH,
                         source="dumpstar",
@@ -156,7 +156,7 @@ class DumpStarCollector:
 
 def collect_dumpstar_leaks(
     query_value: str,
-    query_type: str,  # 'email', 'username', 'phone'
+    query_type: str,
     config: Dict[str, Any]
 ) -> Generator[Evidence, None, None]:
     """

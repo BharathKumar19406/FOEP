@@ -98,7 +98,6 @@ class OTXCollector:
         if not self.enabled:
             return
         
-        # Determine hash type
         hash_type = "file"
         if len(hash_value) == 32:
             hash_type = "md5"
@@ -140,7 +139,7 @@ class OTXCollector:
 
 def collect_otx_intelligence(
     query: str,
-    query_type: str,  # 'ip', 'domain', 'hash'
+    query_type: str,
     config: Dict[str, Any]
 ) -> Generator[Evidence, None, None]:
     """

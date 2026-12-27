@@ -1,5 +1,3 @@
-# src/foep/report/custody.py
-
 import getpass
 import hashlib
 import logging
@@ -73,7 +71,6 @@ class ChainOfCustody:
         """
         from foep.normalize.schema import Evidence  # Late import to avoid circularity
 
-        # Compute input hashes if sources provided
         input_hashes = {}
         if input_sources:
             for src in input_sources:
@@ -138,7 +135,6 @@ class ChainOfCustody:
         output_path = Path(output_path).resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Build custody manifest
         manifest = {
             "custody_header": {
                 "investigator": self.investigator,

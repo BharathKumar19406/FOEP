@@ -1,6 +1,6 @@
-# FOEP Configuration v2.1
+# FOEP Configuration
 case_id: "DFIR-2026"
-investigator: "bharath"
+investigator: ""
 
 # OSINT Sources
 github:
@@ -9,10 +9,10 @@ github:
 
 twitter:
   enabled: true
-  bearer_token: "AAAAAAAAAAAAAAAAAAAAAHv53wEAAAAAAc6zFDxdfNoMyuRcQckyzeTXRw4%3DSYno4eCfXM7wCBa4LpCYAIF96HPdarANVHBaGOJzdI50tn633m"
+  bearer_token: ""
 
 linkedin:
-  enabled: false  # ⚠️ Disabled (no reliable public collector)
+  enabled: false
 
 # Infrastructure
 domain:
@@ -33,40 +33,40 @@ archiveorg:
 ipgeolocation:
   enabled: true
 
-# Threat Intelligence (Enable as needed)
+# Threat Intelligence
 virustotal:
   enabled: true
-  api_key: "01216d7793beeba5605a0b2f251edb69b732bc9e3e2593bb9cdf140867f726ef"
+  api_key: ""
 
 shodan:
   enabled: true
-  api_key: "ft55cfnNI3OY1o1yfIZS1qIFAkKrl9Hw"
+  api_key: ""
 
 otx:
   enabled: true
-  api_key: "c4f05d6ce5b71a4eb14a85ccf3e8d7295ae84c20fe58620d5fe02bb58d3cc749"
+  api_key: ""
 
 abuseipdb:
   enabled: true
-  api_key: "e0a38553fea6281672c2cf5ebff12f69827c61847a737e91cfa2b505f10d20e0be314b633a1457e4"
+  api_key: ""
 
 censys:
   enabled: true
-  api_id: "Pg23QNvX"
-  api_secret: "censys_Pg23QNvX_BBRJouKLhk7Yo7ydBc3AA27C"
+  api_id: ""
+  api_secret: ""
 
 urlscan:
   enabled: true
-  api_key: "019cfeea-7923-729b-b4d9-6fe64cad9867"
+  api_key: ""
 
 dnsdumpster:
   enabled: true
 
-# Neo4j (Critical: password must match)
+# Neo4j
 neo4j:
   uri: "bolt://localhost:7687"
   username: "neo4j"
-  password: "foep_security_2026"  # ✅ Updated for Neo4j 5.15
+  password: ""
   database: "neo4j"
 
 # Redaction

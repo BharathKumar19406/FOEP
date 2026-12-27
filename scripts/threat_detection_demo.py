@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# scripts/threat_detection_demo.py
 """
 Comprehensive demonstration of FOEP threat detection pipeline.
 
@@ -17,7 +16,6 @@ import json
 from pathlib import Path
 from datetime import datetime
 
-# Proper package imports (works when installed on Kali/any system)
 from foep.normalize.schema import Evidence, EntityType, ObservationType
 from foep.threat import (
     ThreatDetectionEngine,
@@ -40,7 +38,6 @@ from foep.ingest.threat_utils import (
 def create_sample_evidence():
     """Create comprehensive sample evidence for threat detection."""
     return [
-        # Malware hash evidence
         Evidence(
             evidence_id="forensic::file_hash::emotet",
             entity_type=EntityType.HASH,
@@ -54,7 +51,6 @@ def create_sample_evidence():
             },
             credibility_score=90,
         ),
-        # Malicious domain
         Evidence(
             evidence_id="osint::domain::c2",
             entity_type=EntityType.DOMAIN,
@@ -64,7 +60,6 @@ def create_sample_evidence():
             metadata={"dns_queries": 156, "first_seen": "2024-02-15"},
             credibility_score=85,
         ),
-        # Malicious IP
         Evidence(
             evidence_id="osint::ip::botnet",
             entity_type=EntityType.IP_ADDRESS,
@@ -78,7 +73,6 @@ def create_sample_evidence():
             },
             credibility_score=88,
         ),
-        # Malicious URL
         Evidence(
             evidence_id="osint::url::payload",
             entity_type=EntityType.URL,
@@ -88,7 +82,6 @@ def create_sample_evidence():
             metadata={"http_requests": 23, "user_agents": ["WinHttp"]},
             credibility_score=82,
         ),
-        # Suspicious file (persistence mechanism)
         Evidence(
             evidence_id="forensic::file::persistence",
             entity_type=EntityType.FILE,
@@ -98,7 +91,6 @@ def create_sample_evidence():
             metadata={"value": "c:\\malware.exe", "modified_time": "2024-03-01T14:23:00Z"},
             credibility_score=95,
         ),
-        # Suspicious command line
         Evidence(
             evidence_id="forensic::cmdline::lolbin",
             entity_type=EntityType.COMMAND_LINE,
@@ -111,7 +103,6 @@ def create_sample_evidence():
             },
             credibility_score=80,
         ),
-        # Clean evidence (for comparison)
         Evidence(
             evidence_id="osint::domain::legitimate",
             entity_type=EntityType.DOMAIN,
@@ -142,7 +133,6 @@ def demo_local_threat_detection():
         if threat:
             threats_found.append(threat)
             
-            # Display threat info
             print(f"⚠️  THREAT DETECTED: {evidence.entity_value}")
             print(f"  Type: {evidence.entity_type.value}")
             print(f"  Threat Level: {threat.threat_level.value.upper()}")
@@ -161,7 +151,6 @@ def demo_local_threat_detection():
         else:
             print(f"✓ {evidence.entity_value} - No threats detected\n")
     
-    # Summary
     print("Local Threat Detection Summary:")
     print("-" * 40)
     threat_counts = {}
@@ -182,7 +171,6 @@ def demo_threat_intelligence_aggregation():
     
     aggregator = ThreatIntelligenceAggregator()
     
-    # Show available feeds
     print("Available Threat Intelligence Feeds:")
     print("-" * 40)
     for feed_name, feed_config in aggregator.feeds.items():
@@ -190,7 +178,6 @@ def demo_threat_intelligence_aggregation():
         print(f"  • {feed_name:25} [{feed_config.source_type:6}] {status}")
     print()
     
-    # Test aggregation on sample evidence
     test_evidence = [
         Evidence(
             evidence_id="network::test_ip_1",
@@ -268,7 +255,6 @@ def demo_threat_filtering():
         print(f"  {level.upper():10}: {count}")
     print()
     
-    # Show prioritized items
     if filtered['critical']:
         print("CRITICAL THREATS (Immediate Action Required):")
         for evidence in filtered['critical']:
@@ -297,7 +283,6 @@ def demo_threat_summary():
     print(f"  Threat Sources:         {', '.join(summary['threat_sources'])}")
     print()
     
-    # Top indicators
     if summary['top_indicators']:
         print("Top Threat Indicators:")
         for indicator_type, count in list(summary['top_indicators'].items())[:5]:
@@ -311,14 +296,12 @@ def main():
     print("="*80 + "\n")
     
     try:
-        # Run demonstrations
         demo_local_threat_detection()
         demo_threat_intelligence_aggregation()
         demo_evidence_enrichment()
         demo_threat_filtering()
         demo_threat_summary()
         
-        # Final summary
         print("\n" + "="*80)
         print("✓ THREAT DETECTION DEMONSTRATION COMPLETE")
         print("="*80 + "\n")
@@ -341,7 +324,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
 
 def create_sample_threat_data():
@@ -424,23 +406,19 @@ def demonstrate_threat_parsing():
     print("🚨 THREAT DETECTION PIPELINE DEMONSTRATION")
     print("=" * 80)
     
-    # Create evidence and threat data
     evidence_items = create_sample_evidence()
     threat_data = create_sample_threat_data()
     
-    # Initialize parsers
     abuseipdb_parser = AbuseIPDBParser()
     otx_parser = OTXParser()
     shodan_parser = ShodanParser()
     
     all_threats = []
     
-    # ========== STAGE 1: PARSE THREATS ==========
     print("\n" + "─" * 80)
     print("STAGE 1️⃣  : THREAT INTELLIGENCE PARSING")
     print("─" * 80)
     
-    # Parse AbuseIPDB
     print("\n📥 Processing AbuseIPDB data for IP 192.168.1.100...")
     abuse_threat = abuseipdb_parser.parse(
         evidence_items[0],
@@ -455,7 +433,6 @@ def demonstrate_threat_parsing():
         for ind in abuse_threat.indicators[:3]:
             print(f"      - {ind.indicator_type}: {ind.confidence:.0%}")
     
-    # Parse OTX
     print("\n📥 Processing OTX data for domain malicious.ru...")
     otx_threat = otx_parser.parse(
         evidence_items[1],
@@ -470,7 +447,6 @@ def demonstrate_threat_parsing():
         for campaign in otx_threat.related_incidents:
             print(f"      - {campaign}")
     
-    # Parse Shodan
     print("\n📥 Processing Shodan data for IP 203.0.113.45...")
     shodan_threat = shodan_parser.parse(
         evidence_items[2],
@@ -486,7 +462,6 @@ def demonstrate_threat_parsing():
         for rec in shodan_threat.recommendations[:2]:
             print(f"      → {rec}")
     
-    # ========== STAGE 2: CORRELATE THREATS ==========
     print("\n" + "─" * 80)
     print("STAGE 2️⃣  : NEO4J INCIDENT CORRELATION")
     print("─" * 80)
@@ -509,7 +484,6 @@ def demonstrate_threat_parsing():
                 print(f"   Status: {incident.status}")
                 print(f"   Evidence linked: {incident.evidence_count}")
     
-    # Correlate incidents
     correlation_results = correlation_engine.correlate_incidents(incidents)
     print(f"\n📊 Correlation Results:")
     print(f"   Total Correlations: {correlation_results['correlation_count']}")
@@ -517,12 +491,10 @@ def demonstrate_threat_parsing():
     for pattern in correlation_results['patterns']:
         print(f"      - {pattern['type']}: {pattern['count']} incidents")
     
-    # ========== STAGE 3: GENERATE VERDICT ==========
     print("\n" + "─" * 80)
     print("STAGE 3️⃣  : FORENSIC VERDICT GENERATION")
     print("─" * 80)
     
-    # Build comprehensive verdict
     malicious_count = sum(1 for t in all_threats if t.is_malicious)
     avg_threat_score = sum(t.threat_score for t in all_threats) / len(all_threats)
     
@@ -560,41 +532,32 @@ def demonstrate_threat_parsing():
         analyst="FOEP_AUTOMATED_V1",
     )
     
-    # ========== OUTPUT REPORTS ==========
     print("\n📄 Generating Forensic Reports...\n")
     
     generator = ForensicVerdictGenerator()
     
-    # Text report
     text_report = generator.generate_text_report(verdict)
     print(text_report)
     
-    # HTML report
     html_report = generator.generate_html_report(verdict)
     
-    # JSON report
     json_report = generator.generate_json_report(verdict)
     
-    # Save reports
-    output_dir = Path("/workspaces/FOEP/threat_detection_results")
+    output_dir = Path("threat_detection_results")
     output_dir.mkdir(exist_ok=True)
     
-    # Save text report
     with open(output_dir / "verdict_textreport.txt", "w") as f:
         f.write(text_report)
     print(f"✅ Text report saved: {output_dir / 'verdict_text_report.txt'}")
     
-    # Save HTML report
     with open(output_dir / "verdict_report.html", "w") as f:
         f.write(html_report)
     print(f"✅ HTML report saved: {output_dir / 'verdict_report.html'}")
     
-    # Save JSON report
     with open(output_dir / "verdict_report.json", "w") as f:
         json.dump(json_report, f, indent=2)
     print(f"✅ JSON report saved: {output_dir / 'verdict_report.json'}")
     
-    # Save threat intelligence data
     threats_json = {
         "threats": [
             {
@@ -621,7 +584,6 @@ def demonstrate_threat_parsing():
         json.dump(threats_json, f, indent=2)
     print(f"✅ Threat intelligence saved: {output_dir / 'threat_intelligence.json'}")
     
-    # Save incidents
     incidents_json = {
         "incidents": [
             {
@@ -644,7 +606,6 @@ def demonstrate_threat_parsing():
         json.dump(incidents_json, f, indent=2)
     print(f"✅ Incidents saved: {output_dir / 'incidents_correlation.json'}")
     
-    # Save Neo4j Cypher queries
     cypher_queries = "\n\n".join(
         correlation_engine.build_incident_graph_query(inc)
         for inc in incidents

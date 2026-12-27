@@ -29,7 +29,6 @@ class URLScanCollector:
         if not self.enabled:
             return
         
-        # Submit for scanning
         submit_url = f"{self.BASE_URL}/scan/"
         headers = {
             "API-Key": self.api_key,
@@ -42,7 +41,6 @@ class URLScanCollector:
         }
         
         try:
-            # Submit the URL
             response = requests.post(submit_url, json=data, headers=headers, timeout=10)
             
             if response.status_code in [200, 201]:
@@ -53,7 +51,6 @@ class URLScanCollector:
                     logger.warning(f"No scan ID returned for {url}")
                     return
                 
-                # Wait and retrieve results
                 time.sleep(2)
                 result_url = f"{self.BASE_URL}/result/{scan_id}/"
                 result_response = requests.get(result_url, headers=headers, timeout=10)
@@ -105,7 +102,6 @@ class URLScanCollector:
                 results = data.get("results", [])
                 
                 if results:
-                    # Get the most recent scan
                     latest = results[0]
                     
                     yield Evidence(
@@ -130,7 +126,7 @@ class URLScanCollector:
 
 def collect_urlscan_data(
     query_value: str,
-    query_type: str,  # 'url', 'domain'
+    query_type: str,
     config: Dict[str, Any]
 ) -> Generator[Evidence, None, None]:
     """

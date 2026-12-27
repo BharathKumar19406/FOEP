@@ -1,4 +1,3 @@
-# tests/unit/test_ingest.py
 import pytest
 import json
 import tempfile
@@ -22,7 +21,6 @@ class TestDiskIngestion:
     @patch("foep.ingest.forensic.disk.resolver.Resolver")
     @patch("foep.ingest.forensic.disk.analyzer.Analyzer")
     def test_ingest_disk_image_basic(self, mock_analyzer, mock_resolver):
-        # Mock file system traversal
         mock_file_entry = MagicMock()
         mock_file_entry.name = "test.txt"
         mock_file_entry.IsDirectory.return_value = False
@@ -43,12 +41,10 @@ class TestDiskIngestion:
         
         mock_analyzer.GetStorageMediaImageTypeIndicators.return_value = []
         
-        # Create dummy disk image
         with tempfile.NamedTemporaryFile() as tmp_file:
-            # Test ingestion
             evidence_list = list(ingest_disk_image(tmp_file.name, max_file_size=1000))
             
-            assert len(evidence_list) == 2  # directory + file
+            assert len(evidence_list) == 2
             file_evidence = next(ev for ev in evidence_list if ev.entity_type == EntityType.FILE)
             assert file_evidence.entity_value == "/test.txt"
             assert file_evidence.credibility_score == 100
@@ -63,25 +59,21 @@ class TestMemoryIngestion:
     def test_ingest_memory_dump_windows(self, mock_setup, mock_run_plugin):
         mock_setup.return_value = (MagicMock(), "windows")
         
-        # Mock process list
         mock_run_plugin.side_effect = [
-            [{"PID": 1234, "ImageFileName": "cmd.exe", "CommandLine": "malicious.exe"}],  # processes
-            [{"LocalAddr": "192.168.1.100", "LocalPort": 4444, "RemoteAddr": "10.0.0.5", "RemotePort": 80, "PID": 1234}],  # network
-            [{"PID": 1234, "Path": "C:\\malware.dll"}]  # DLLs
+            [{"PID": 1234, "ImageFileName": "cmd.exe", "CommandLine": "malicious.exe"}],
+            [{"LocalAddr": "192.168.1.100", "LocalPort": 4444, "RemoteAddr": "10.0.0.5", "RemotePort": 80, "PID": 1234}],
+            [{"PID": 1234, "Path": "C:\\malware.dll"}]
         ]
         
         with tempfile.NamedTemporaryFile() as tmp_file:
             evidence_list = list(ingest_memory_dump(tmp_file.name))
             
-            # Should have process, cmdline, network, and DLL evidence
             assert len(evidence_list) >= 4
             
-            # Check process evidence
             proc_ev = next(ev for ev in evidence_list if ev.entity_value == "cmd.exe")
             assert proc_ev.entity_type == EntityType.FILE
             assert proc_ev.credibility_score == 100
             
-            # Check network evidence
             net_ev = next(ev for ev in evidence_list if ev.entity_value == "10.0.0.5:80")
             assert net_ev.entity_type == EntityType.IP_PORT
 
@@ -96,7 +88,6 @@ class TestLogIngestion:
         except ImportError:
             pytest.skip("python-evtx not available")
 
-        # Create mock EVTX content (simplified)
         evtx_content = """<?xml version="1.0"?>
         <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
             <System>
@@ -118,7 +109,6 @@ class TestLogIngestion:
             evidence_list = list(ingest_log_file(tmp_file.name))
             
             assert len(evidence_list) > 0
-            # Should extract user and hostname
             usernames = [ev for ev in evidence_list if ev.entity_type == EntityType.USERNAME]
             hosts = [ev for ev in evidence_list if ev.entity_type in (EntityType.IP, EntityType.DOMAIN)]
             assert len(usernames) >= 1
@@ -134,7 +124,6 @@ class TestLogIngestion:
             evidence_list = list(ingest_log_file(tmp_file.name))
             
             assert len(evidence_list) > 0
-            # Should extract the full log line as COMMAND_LINE
             cmd_lines = [ev for ev in evidence_list if ev.entity_type == EntityType.COMMAND_LINE]
             assert len(cmd_lines) == 1
             assert "Accepted password for john" in cmd_lines[0].entity_value
@@ -166,15 +155,13 @@ class TestSocialOSINT:
         
         evidence_list = list(collect_social_osint("github", "attacker123", config))
         
-        assert len(evidence_list) >= 2  # user + email
+        assert len(evidence_list) >= 2
         
-        # Check user evidence
         user_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.USERNAME)
         assert user_ev.entity_value == "attacker123"
         assert user_ev.source == "github"
-        assert user_ev.credibility_score == 90  # From SOURCE_REPUTATION_REGISTRY
+        assert user_ev.credibility_score == 90
         
-        # Check email evidence
         email_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.EMAIL)
         assert email_ev.entity_value == "attacker@example.com"
 
@@ -205,7 +192,7 @@ class TestSocialOSINT:
         user_ev = evidence_list[0]
         assert user_ev.entity_type == EntityType.USERNAME
         assert user_ev.entity_value == "user123"
-        assert user_ev.credibility_score == 70  # Twitter reputation
+        assert user_ev.credibility_score == 70
 
 
 class TestBreachOSINT:
@@ -234,11 +221,11 @@ class TestBreachOSINT:
         
         evidence_list = list(collect_breach_osint("test@example.com", "email", config))
         
-        assert len(evidence_list) >= 2  # breach record + email
+        assert len(evidence_list) >= 2
         
         breach_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.BREACH)
         assert breach_ev.entity_value == "Adobe"
-        assert breach_ev.credibility_score == 85  # HIBP verified breach
+        assert breach_ev.credibility_score == 85
         
         email_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.EMAIL)
         assert email_ev.entity_value == "test@example.com"
@@ -249,14 +236,12 @@ class TestCodeRepoOSINT:
     @pytest.mark.skip(reason="GitHub API mocking needs refinement")
     @patch("foep.ingest.osint.code_repos.requests.Session")
     def test_collect_github_code(self, mock_session_class):
-        # Enable debug logging to see what's happening
         import logging
         logging.getLogger("foep.ingest.osint.code_repos").setLevel(logging.DEBUG)
     
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
     
-        # Mock search results
         mock_search_response = MagicMock()
         mock_search_response.json.return_value = {
             "items": [
@@ -271,7 +256,6 @@ class TestCodeRepoOSINT:
         mock_search_response.status_code = 200
         mock_search_response.raise_for_status.return_value = None
     
-        # Mock file content response
         mock_content_response = MagicMock()
         mock_content_response.json.return_value = {
             "content": "UEFTU1dPUkQ9c2VjcmV0MTIz",  # base64 for "PASSWORD=secret123"
@@ -281,7 +265,6 @@ class TestCodeRepoOSINT:
         mock_content_response.status_code = 200
         mock_content_response.raise_for_status.return_value = None
     
-        # Track all calls to see what URLs are actually being requested
         called_urls = []
         def mock_get(url, **kwargs):
             called_urls.append(url)
@@ -310,7 +293,7 @@ class TestCodeRepoOSINT:
         for ev in evidence_list:
             print(f"Evidence: {ev.entity_type} = {ev.entity_value}")
     
-        assert len(evidence_list) >= 2  # code snippet + repo
+        assert len(evidence_list) >= 2
     
         snippet_ev = next(ev for ev in evidence_list if ev.entity_type == EntityType.CODE_SNIPPET)
         assert "PASSWORD=secret123" in snippet_ev.entity_value

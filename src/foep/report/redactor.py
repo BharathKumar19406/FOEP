@@ -1,5 +1,3 @@
-# src/foep/report/redactor.py
-
 import logging
 import re
 from typing import Dict, Any, List, Optional, Set
@@ -20,7 +18,7 @@ class Redactor:
         redact_emails: bool = True,
         redact_ips: bool = True,
         redact_names: bool = True,
-        redact_usernames: bool = False,  # Often needed for attribution
+        redact_usernames: bool = False,
         preserve_internal_ips: bool = True,
         allowlist_domains: Optional[List[str]] = None,
         blocklist_domains: Optional[List[str]] = None,
@@ -47,7 +45,6 @@ class Redactor:
         self.allowlist_domains = set(dom.lower() for dom in (allowlist_domains or []))
         self.blocklist_domains = set(dom.lower() for dom in (blocklist_domains or []))
 
-        # Compile regex patterns
         self.patterns = {
             "email": re.compile(
                 r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b", re.IGNORECASE
@@ -63,13 +60,11 @@ class Redactor:
             for name, pattern in custom_patterns.items():
                 self.patterns[name] = re.compile(pattern, re.IGNORECASE)
 
-        # Initialize NLP if needed
         self._nlp = None
         if self.redact_names:
             try:
                 import spacy
 
-                # Load small English model (install with: python -m spacy download en_core_web_sm)
                 self._nlp = spacy.load("en_core_web_sm", disable=["parser", "tagger"])
             except OSError:
                 logger.warning(
@@ -88,13 +83,10 @@ class Redactor:
         """
         from foep.normalize.schema import Evidence  # Late import to avoid circularity
 
-        # Redact entity_value
         redacted_value = self._redact_text(evidence.entity_value)
 
-        # Redact metadata (deep copy to avoid mutation)
         redacted_metadata = self._redact_dict(evidence.metadata)
 
-        # Create new evidence with redacted content
         return Evidence(
             evidence_id=evidence.evidence_id,
             entity_type=evidence.entity_type,
@@ -117,14 +109,13 @@ class Redactor:
 
         result = text
 
-        # Redact emails
         if self.redact_emails:
 
             def email_repl(match):
                 email = match.group()
                 domain = email.split("@")[-1].lower()
                 if domain in self.allowlist_domains:
-                    return email  # Do not redact
+                    return email
                 if domain in self.blocklist_domains or not self._is_internal_domain(
                     domain
                 ):
@@ -133,23 +124,20 @@ class Redactor:
 
             result = self.patterns["email"].sub(email_repl, result)
 
-        # Redact IPs
         if self.redact_ips:
 
             def ip_repl(match):
                 ip = match.group()
                 if self.preserve_internal_ips and self._is_internal_ip(ip):
-                    return ip  # Keep internal IPs
+                    return ip
                 return self._redact_value(ip, "IP")
 
             result = self.patterns["ip"].sub(ip_repl, result)
 
-        # Redact names (NLP)
         if self.redact_names and self._nlp:
             doc = self._nlp(result)
-            for ent in reversed(doc.ents):  # Reverse to preserve indices
+            for ent in reversed(doc.ents):
                 if ent.label_ in {"PERSON", "ORG"}:
-                    # Avoid redacting known entities (e.g., company names)
                     if ent.label_ == "ORG" and self._is_known_org(ent.text):
                         continue
                     result = (
@@ -158,9 +146,7 @@ class Redactor:
                         + result[ent.end_char :]
                     )
 
-        # Redact usernames (if enabled)
         if self.redact_usernames:
-            # Only redact if not in allowlist or looks like a real username
             result = self.patterns["username"].sub(
                 lambda m: (
                     self._redact_value(m.group(), "USERNAME")
@@ -221,15 +207,14 @@ class Redactor:
         """Heuristic to avoid redacting non-usernames."""
         if len(text) < 3 or len(text) > 30:
             return False
-        if text.isdigit():  # Pure numbers unlikely to be usernames
+        if text.isdigit():
             return False
-        if " " in text:  # Usernames typically don't have spaces
+        if " " in text:
             return False
         return True
 
     def _redact_value(self, original: str, category: str) -> str:
         """Apply redaction pattern."""
-        # Use consistent redaction markers for legal review
         if category == "EMAIL":
             return "[REDACTED_EMAIL]"
         elif category == "IP":

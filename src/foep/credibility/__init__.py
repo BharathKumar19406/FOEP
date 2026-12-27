@@ -1,5 +1,3 @@
-# src/foep/credibility/__init__.py
-
 """
 Credibility scoring system for FOEP.
 Assigns trust scores to evidence based on source, context, and corroboration.

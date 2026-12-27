@@ -5,12 +5,10 @@ import sys
 from pathlib import Path
 from typing import List, Dict, Any
 
-# Proper package imports (works when installed on Kali/any system)
 from foep.core.config import load_config
 from foep.core.pipeline import FOEPPipeline
 from foep.normalize.schema import Evidence
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
@@ -34,9 +32,8 @@ def parse_social_queries(social_args: List[str]) -> List[Dict[str, str]]:
 def parse_breach_queries(breach_args: List[str]) -> List[Dict[str, str]]:
     """Parse breach queries from CLI arguments."""
     queries = []
-    for arg in breach_args:  # ✅ FIXED: was 'in_args'
+    for arg in breach_args:
         if ":" not in arg:
-            # Assume email if no type specified
             queries.append({"query": arg.strip(), "type": "email"})
         else:
             query_type, value = arg.split(":", 1)
@@ -78,13 +75,11 @@ Examples:
         """,
     )
 
-    # Input sources
     parser.add_argument("--disk", nargs="+", help="Disk image paths (E01, RAW, etc.)")
     parser.add_argument("--memory", nargs="+", help="Memory dump paths")
     parser.add_argument("--log", nargs="+", help="Log file paths")
     parser.add_argument("--log-dir", nargs="+", help="Log directory paths")
 
-    # OSINT sources
     parser.add_argument(
         "--social", nargs="+", help="Social media queries (format: platform:identifier, e.g., 'github:user' or 'twitter:handle')"
     )
@@ -99,7 +94,6 @@ Examples:
     parser.add_argument("--domain", nargs="+", help="Domain for OSINT enrichment")
     parser.add_argument("--vt-hash", nargs="+", help="VirusTotal file hash checks")
     
-    # Threat Intelligence Sources
     parser.add_argument("--otx-ip", nargs="+", help="OTX IP reputation checks")
     parser.add_argument("--otx-domain", nargs="+", help="OTX domain reputation checks")
     parser.add_argument("--otx-hash", nargs="+", help="OTX hash reputation checks")
@@ -120,7 +114,6 @@ Examples:
     
     parser.add_argument("--archive-org", nargs="+", help="Archive.org URL history search")
 
-    # Output and config
     parser.add_argument("--output", required=True, help="Output JSON file path")
     parser.add_argument(
         "--config",
@@ -144,7 +137,6 @@ Examples:
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
-    # ✅ VALIDATION: Include all OSINT sources
     has_forensic = any([args.disk, args.memory, args.log, args.log_dir])
     has_osint = any([
         args.social, 
@@ -173,21 +165,18 @@ Examples:
             "At least one input source required (--social, --twitter, --linkedin, --domain, --otx-ip, --shodan-ip, etc.)"
         )
 
-    # Load configuration
     try:
         config = load_config(args.config)
     except Exception as e:
         logger.error(f"Failed to load configuration: {e}")
         sys.exit(1)
 
-    # Initialize pipeline
     pipeline = FOEPPipeline(
         config=config, case_id=args.case_id, investigator=args.investigator
     )
 
     all_evidence = []
 
-    # Run forensic ingestion
     if has_forensic:
         logger.info("Starting forensic ingestion...")
         forensic_evidence = pipeline.run_forensic_ingestion(
@@ -199,7 +188,6 @@ Examples:
         all_evidence.extend(forensic_evidence)
         logger.info(f"Collected {len(forensic_evidence)} forensic artefacts")
 
-    # Run OSINT collection
     if has_osint:
         logger.info("Starting OSINT collection...")
         social_queries = parse_social_queries(args.social) if args.social else None
@@ -212,7 +200,6 @@ Examples:
             code_queries=code_queries,
         )
 
-        # ✅ DOMAIN COLLECTION
         if args.domain:
             from foep.ingest.osint.domains import DomainCollector
             domain_collector = DomainCollector(config)
@@ -220,13 +207,11 @@ Examples:
                 logger.info(f"Collecting domain OSINT for: {domain}")
                 osint_evidence.extend(domain_collector.check_domain(domain))
 
-        # VT hash checks
         if args.vt_hash:
             from foep.ingest.osint.virustotal import collect_vt_hash
             for h in args.vt_hash:
                 osint_evidence.extend(collect_vt_hash(h, config.model_dump()))
 
-        # ✅ TWITTER COLLECTION
         if args.twitter:
             from foep.ingest.osint.social import TwitterCollector
             twitter_collector = TwitterCollector(config)
@@ -235,7 +220,6 @@ Examples:
                 osint_evidence.extend(twitter_collector.collect_user(username))
                 osint_evidence.extend(twitter_collector.collect_tweets(username, max_tweets=10))
 
-        # ✅ LINKEDIN COLLECTION
         if args.linkedin:
             from foep.ingest.osint.social import LinkedInCollector
             linkedin_collector = LinkedInCollector(config)
@@ -243,7 +227,6 @@ Examples:
                 logger.info(f"Collecting LinkedIn OSINT for: {profile}")
                 osint_evidence.extend(linkedin_collector.collect_profile(profile))
 
-        # ✅ OTX THREAT INTELLIGENCE
         if args.otx_ip:
             from foep.ingest.osint.otx import collect_otx_intelligence
             for ip in args.otx_ip:
@@ -262,14 +245,12 @@ Examples:
                 logger.info(f"Checking OTX for hash: {hash_val}")
                 osint_evidence.extend(collect_otx_intelligence(hash_val, 'hash', config.model_dump()))
 
-        # ✅ ABUSEIPDB CHECK
         if args.abuseipdb:
             from foep.ingest.osint.abuseipdb import collect_abuseipdb_intelligence
             for ip in args.abuseipdb:
                 logger.info(f"Checking AbuseIPDB for: {ip}")
                 osint_evidence.extend(collect_abuseipdb_intelligence(ip, config.model_dump()))
 
-        # ✅ SHODAN CHECK
         if args.shodan_ip:
             from foep.ingest.osint.shodan import ShodanCollector
             shodan_collector = ShodanCollector(config.model_dump())
@@ -277,7 +258,6 @@ Examples:
                 logger.info(f"Checking Shodan for IP: {ip}")
                 osint_evidence.extend(shodan_collector.check_ip(ip))
 
-        # ✅ CENSYS CHECK
         if args.censys_ip:
             from foep.ingest.osint.censys import collect_censys_data
             for ip in args.censys_ip:
@@ -290,7 +270,6 @@ Examples:
                 logger.info(f"Checking Censys for certificate: {cert}")
                 osint_evidence.extend(collect_censys_data(cert, 'certificate', config.model_dump()))
 
-        # ✅ URLSCAN CHECK
         if args.urlscan_url:
             from foep.ingest.osint.urlscan import collect_urlscan_data
             for url in args.urlscan_url:
@@ -303,7 +282,6 @@ Examples:
                 logger.info(f"Scanning domain with URLScan: {domain}")
                 osint_evidence.extend(collect_urlscan_data(domain, 'domain', config.model_dump()))
 
-        # ✅ DUMPSTAR LEAK SEARCH
         if args.dumpstar_email:
             from foep.ingest.osint.dumpstar import collect_dumpstar_leaks
             for email in args.dumpstar_email:
@@ -322,7 +300,6 @@ Examples:
                 logger.info(f"Searching DumpStar for phone: {phone}")
                 osint_evidence.extend(collect_dumpstar_leaks(phone, 'phone', config.model_dump()))
 
-        # ✅ ARCHIVE.ORG URL HISTORY
         if args.archive_org:
             from foep.ingest.osint.archiveorg import collect_wayback_data
             for url in args.archive_org:
@@ -332,13 +309,12 @@ Examples:
         all_evidence.extend(osint_evidence)
         logger.info(f"Collected {len(osint_evidence)} OSINT items")
 
-    # Output results
     output_path = Path(args.output).resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     evidence_dicts = [evidence_to_dict(ev) for ev in all_evidence]
 
-    with open(output_path, "w", encoding="utf-8") as f:  # ✅ FIXED: was 'output,w"'
+    with open(output_path, "w", encoding="utf-8") as f:
         json.dump(evidence_dicts, f, indent=2)
 
     logger.info(

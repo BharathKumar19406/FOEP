@@ -1,5 +1,3 @@
-# src/foep/correlate/graph_db.py
-
 import logging
 import json 
 from typing import List, Dict, Any, Optional
@@ -94,7 +92,6 @@ class GraphDatabase:
             "created_at": self._get_timestamp(),
         }
 
-        # Flatten metadata to avoid nested dicts
         if evidence.metadata:
             flattened_meta = self._flatten_dict(evidence.metadata)
             props.update(flattened_meta)
@@ -146,12 +143,10 @@ class GraphDatabase:
     def _create_constraints_and_indexes(self):
         """Create constraints and indexes for performance."""
         with self._driver.session(database=self.database) as session:
-            # Unique constraint on evidence_id
             session.run(
                 "CREATE CONSTRAINT evidence_id_unique IF NOT EXISTS "
                 "FOR (e:Evidence) REQUIRE e.evidence_id IS UNIQUE"
             )
-            # Indexes for common queries
             session.run(
                 "CREATE INDEX evidence_entity_value IF NOT EXISTS "
                 "FOR (e:Evidence) ON (e.entity_value)"
@@ -207,7 +202,6 @@ class GraphDatabase:
         self._ensure_connection()
         total_created = 0
 
-        # Group evidence by linkage_group_id
         groups: Dict[str, List[Evidence]] = {}
         for ev in evidence_list:
             group_id = ev.metadata.get("linkage_group_id")
@@ -236,12 +230,10 @@ class GraphDatabase:
         self, tx: Transaction, group_id: str, evidence_list: List[Evidence]
     ) -> int:
         """Transaction to create all pairwise :LINKED_TO relationships in a group."""
-        # Get all evidence_id in this group
         evidence_ids = [ev.evidence_id for ev in evidence_list]
         if len(evidence_ids) < 2:
             return 0
 
-        # Create all pairwise relationships (undirected)
         query = """
         UNWIND $evidence_ids AS id1
         UNWIND $evidence_ids AS id2

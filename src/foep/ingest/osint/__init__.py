@@ -1,5 +1,3 @@
-# src/foep/ingest/osint/__init__.py
-
 """
 OSINT ingestion module for FOEP.
 Exposes social media, breach, code repository, threat intelligence, and infrastructure collectors.

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# scripts/foep_report.py
 
 import argparse
 import json
@@ -8,12 +7,10 @@ import sys
 from pathlib import Path
 from typing import List, Dict, Any
 
-# Proper package imports (works when installed on Kali/any system)
 from foep.core.config import load_config
 from foep.core.pipeline import FOEPPipeline
 from foep.normalize.schema import Evidence
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
@@ -99,14 +96,12 @@ Examples:
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
-    # Load configuration
     try:
         config = load_config(args.config)
     except Exception as e:
         logger.error(f"Failed to load configuration: {e}")
         sys.exit(1)
 
-    # Load evidence
     input_path = Path(args.input).resolve()
     if not input_path.exists():
         logger.error(f"Input file not found: {input_path}")
@@ -117,7 +112,6 @@ Examples:
         logger.error("No valid evidence items found in input")
         sys.exit(1)
 
-    # Build case info
     case_info = {}
     if args.title:
         case_info["title"] = args.title
@@ -126,13 +120,11 @@ Examples:
     if args.organization:
         case_info["organization"] = args.organization
 
-    # Initialize pipeline (without re-processing)
     pipeline = FOEPPipeline(
         config=config, case_id=args.case_id, investigator=args.investigator
     )
     pipeline.all_evidence = evidence_list
 
-    # Generate report
     try:
         report_path = pipeline.generate_report(
             output_dir=args.output, format=args.format, case_info=case_info

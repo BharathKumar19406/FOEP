@@ -5,23 +5,19 @@ import plotly.express as px
 from pathlib import Path
 from datetime import datetime
 
-# Page config
 st.set_page_config(
     page_title="FOEP Forensic Dashboard",
     page_icon="🔍",
     layout="wide"
 )
 
-# Header
 st.title("🔍 Forensic OSINT-to-Evidence Pipeline (FOEP)")
 st.markdown("Real-time OSINT evidence analysis and correlation")
 
-# Sidebar
 st.sidebar.header("📁 Case Management")
 case_id = st.sidebar.text_input("Case ID", "DFIR-2026")
 evidence_file = st.sidebar.file_uploader("Upload Evidence JSON", type=["json"])
 
-# Load data
 @st.cache_data
 def load_evidence(file_path):
     with open(file_path) as f:
@@ -30,7 +26,6 @@ def load_evidence(file_path):
 if evidence_file:
     evidence_data = json.load(evidence_file)
 else:
-    # Default test file
     default_path = Path("correlated.json")
     if default_path.exists():
         evidence_data = load_evidence(default_path)
@@ -41,10 +36,8 @@ if not evidence_data:
     st.warning("⚠️ No evidence loaded. Upload a JSON file or run FOEP pipeline.")
     st.stop()
 
-# Convert to DataFrame
 df = pd.DataFrame(evidence_data)
 
-# Main dashboard
 col1, col2, col3 = st.columns(3)
 with col1:
     st.metric("Total Evidence", len(df))
@@ -54,10 +47,8 @@ with col3:
     avg_cred = df["credibility_score"].mean()
     st.metric("Avg Credibility", f"{avg_cred:.1f}/100")
 
-# Tabs
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["📊 Overview", "🔍 Evidence", "🌐 Knowledge Graph", "📈 Analytics", "✅ Confidence", "📋 Validation"])
 
-# Tab 1: Overview
 with tab1:
     st.subheader("Evidence by Source")
     source_counts = df["source"].value_counts().reset_index()
@@ -68,11 +59,9 @@ with tab1:
     fig2 = px.histogram(df, x="credibility_score", nbins=10, color_discrete_sequence=["#636EFA"])
     st.plotly_chart(fig2, width='stretch')
 
-# Tab 2: Evidence Table
 with tab2:
     st.subheader("Evidence Details")
     
-    # Filters
     col1, col2, col3 = st.columns(3)
     with col1:
         sources = st.multiselect("Sources", options=df["source"].unique(), default=df["source"].unique())
@@ -81,13 +70,11 @@ with tab2:
     with col3:
         entity_type = st.selectbox("Entity Type", ["All"] + list(df["entity_type"].unique()))
     
-    # Filter data
     filtered_df = df[df["source"].isin(sources)]
     filtered_df = filtered_df[filtered_df["credibility_score"] >= min_cred]
     if entity_type != "All":
         filtered_df = filtered_df[filtered_df["entity_type"] == entity_type]
     
-    # Display table
     st.dataframe(
         filtered_df[[
             "entity_value", "entity_type", "source", 
@@ -97,15 +84,12 @@ with tab2:
         height=400
     )
     
-    # Export button
     csv = filtered_df.to_csv(index=False)
     st.download_button("📥 Download CSV", csv, "foep_evidence.csv", "text/csv")
 
-# Tab 3: Knowledge Graph (Fixed)
 with tab3:
     st.subheader("Knowledge Graph Visualization")
     
-    # Neo4j connection (keep existing)
     with st.expander("Neo4j Connection Settings"):
         col1, col2, col3 = st.columns(3)
         with col1:
@@ -120,7 +104,6 @@ with tab3:
                 from neo4j import GraphDatabase
                 driver = GraphDatabase.driver(neo4j_uri, auth=(username, password))
                 
-                # Query for nodes and relationships
                 with driver.session() as session:
                     nodes_result = session.run("MATCH (n:Evidence) RETURN id(n) as id, n.entity_value as value, n.source as source, n.entity_type as type")
                     nodes = [record for record in nodes_result]
@@ -128,7 +111,6 @@ with tab3:
                     rels_result = session.run("MATCH (a:Evidence)-[r]->(b:Evidence) RETURN id(a) as src, id(b) as tgt, type(r) as rel")
                     rels = [record for record in rels_result]
                 
-                # Build PyVis graph
                 from pyvis.network import Network
                 net = Network(height="600px", width="100%", bgcolor="#1e1e2e", font_color="white")
                 
@@ -146,7 +128,6 @@ with tab3:
                     rel_type = record["rel"]
                     net.add_edge(src, tgt, label=rel_type, color="#F5B7B1")
                 
-                # Save and display
                 net.save_graph("graph.html")
                 st.components.v1.html(open("graph.html").read(), height=600)
                 st.success(f"✅ Rendered {len(node_map)} nodes, {len(rels)} relationships")
@@ -157,14 +138,11 @@ with tab3:
     
     st.info("💡 Tip: Upload evidence JSON first, then connect to Neo4j to see live graph.")
 
-# Tab 4: Analytics (Enhanced Threat Intelligence)
 with tab4:
     st.subheader("Threat Intelligence Comparison")
     
-    # Filter threat IPs
     threat_ips = df[df["entity_type"] == "ip_address"]
     if not threat_ips.empty:
-        # Credibility heatmap
         fig1 = px.scatter(
             threat_ips,
             x="entity_value",
@@ -179,7 +157,6 @@ with tab4:
         fig1.update_layout(height=400)
         st.plotly_chart(fig1, width='stretch')
         
-        # Threat categories
         all_categories = []
         for _, row in threat_ips.iterrows():
             meta = row.get("metadata", {})
@@ -202,7 +179,6 @@ with tab4:
 
     st.subheader("Evidence Confidence Heatmap")
     
-    # Credibility vs Source
     cred_df = df.groupby("source")["credibility_score"].agg(["mean", "count"]).reset_index()
     cred_df.columns = ["source", "avg_credibility", "count"]
     
@@ -228,11 +204,9 @@ with tab4:
     | Email | `user@company.com` | 92% | HIBP |
     """)
 
-# Tab 5: Confidence View ✅
 with tab5:
     st.subheader("🎯 FOEP Project Confidence Assessment")
     
-    # Overall Confidence Score
     confidence_metrics = {
         "Evidence Quality": 85.2,
         "Source Reliability": 80.7,
@@ -256,7 +230,6 @@ with tab5:
     
     st.markdown("---")
     
-    # Confidence Radar Chart
     st.subheader("📈 Confidence Metrics Radar")
     confidence_df = pd.DataFrame(list(confidence_metrics.items()), columns=["Metric", "Score"])
     
@@ -275,7 +248,6 @@ with tab5:
     
     st.markdown("---")
     
-    # Investigation Readiness Score
     st.subheader("🚀 Investigation Readiness Score")
     
     readiness_scores = {
@@ -289,7 +261,6 @@ with tab5:
     
     readiness_avg = sum(readiness_scores.values()) / len(readiness_scores)
     
-    # Color code readiness
     if readiness_avg >= 90:
         readiness_color = "🟢 Ready for Deployment"
         readiness_status = "production"
@@ -307,7 +278,6 @@ with tab5:
     with col2:
         st.markdown(readiness_color)
     
-    # Readiness breakdown
     readiness_df = pd.DataFrame(list(readiness_scores.items()), columns=["Component", "Score"])
     fig_read = px.bar(
         readiness_df,
@@ -323,7 +293,6 @@ with tab5:
     
     st.markdown("---")
     
-    # Project Status
     st.subheader("📋 FOEP Project Status")
     
     col1, col2, col3 = st.columns(3)
@@ -344,7 +313,6 @@ with tab5:
     
     st.markdown("---")
     
-    # Confidence Indicators
     st.subheader("🔍 Confidence Indicators")
     
     col1, col2, col3, col4 = st.columns(4)
@@ -381,11 +349,9 @@ with tab5:
             delta_color="off"
         )
 
-# Tab 6: Validation Matrix ✅
 with tab6:
     st.subheader("🧪 Tool Validation & Quality Matrix")
     
-    # Tool validation status
     tools_validation = {
         "DNS Resolution": {"Status": "✅ Pass", "Accuracy": 99.9, "Verified": "Yes"},
         "VirusTotal": {"Status": "✅ Pass", "Accuracy": 95.0, "Verified": "Yes"},
@@ -401,12 +367,10 @@ with tab6:
         {"Tool": k, **v} for k, v in tools_validation.items()
     ])
     
-    # Display validation table
     st.dataframe(tools_df, use_container_width=True, height=300)
     
     st.markdown("---")
     
-    # Source Credibility Matrix
     st.subheader("📊 Source Credibility Matrix")
     
     if len(df) > 0:
@@ -420,7 +384,6 @@ with tab6:
         
         st.dataframe(source_cred.sort_values("Avg Confidence", ascending=False), use_container_width=True)
         
-        # Visualization
         fig_cred = px.bar(
             source_cred,
             x="Source",
@@ -436,7 +399,6 @@ with tab6:
     
     st.markdown("---")
     
-    # Quality Metrics
     st.subheader("✨ Quality Assurance Metrics")
     
     qa_metrics = {
@@ -474,7 +436,6 @@ with tab6:
     
     st.markdown("---")
     
-    # Test Results Summary
     st.subheader("🧪 Test Results Summary (April 2, 2026)")
     
     test_results = """
@@ -496,7 +457,6 @@ with tab6:
     
     st.markdown(test_results)
     
-    # Deployment Status
     col1, col2, col3, col4 = st.columns(4)
     
     with col1:
@@ -519,6 +479,5 @@ with tab6:
         st.write("15+ OSINT Tools")
         st.write("Status: Connected")
 
-# Footer
 st.markdown("---")
 st.caption("FOEP Dashboard v2.1 • Built for Digital Forensics • SRM KTR")

@@ -1,5 +1,3 @@
-# src/foep/ingest/forensic/__init__.py
-
 """
 Forensic artefact ingestion module for FOEP.
 Provides unified interfaces to parse disk images, memory dumps, and log files.

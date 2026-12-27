@@ -1,5 +1,3 @@
-# src/foep/report/__init__.py
-
 """
 Reporting module for FOEP.
 Generates legally admissible, redacted forensic reports with chain-of-custody.

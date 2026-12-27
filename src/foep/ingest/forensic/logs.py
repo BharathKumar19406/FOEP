@@ -1,5 +1,3 @@
-# src/foep/ingest/forensic/logs.py
-
 import hashlib
 import json
 import logging
@@ -16,9 +14,7 @@ except ImportError:
     try:
         from Evtx import evtx as Evtx
     except ImportError:
-        # Fallback: skip EVTX processing
         Evtx = None
-# python-evtx
 
 from foep.normalize.schema import Evidence, EntityType, ObservationType
 from foep.normalize.hash_utils import compute_sha256
@@ -26,13 +22,11 @@ from foep.normalize.hash_utils import compute_sha256
 logger = logging.getLogger(__name__)
 
 
-# --- Windows EVTX PARSING ---
 def _parse_evtx_file(file_path: Path) -> Generator[Dict[str, Any], None, None]:
     """Parse EVTX and yield structured events."""
     if Evtx is None:
         logger.warning("EVTX parsing not available")
         return
-    # ... rest of
     try:
         with Evtx.Evtx(str(file_path)) as evtx_file:
             for record in evtx_file.records():
@@ -40,7 +34,6 @@ def _parse_evtx_file(file_path: Path) -> Generator[Dict[str, Any], None, None]:
                     xml_str = record.xml()
                     root = ET.fromstring(xml_str)
 
-                    # Extract system fields
                     system = root.find("System", {})
                     event_data = root.find("EventData", {})
 
@@ -54,7 +47,6 @@ def _parse_evtx_file(file_path: Path) -> Generator[Dict[str, Any], None, None]:
                             else None
                         )
 
-                    # Build flat dict
                     event = {
                         "timestamp": None,
                         "event_id": event_id,
@@ -91,7 +83,6 @@ def _parse_evtx_file(file_path: Path) -> Generator[Dict[str, Any], None, None]:
                             event["process_id"] = pid.get("ProcessID")
                             event["thread_id"] = pid.get("ThreadID")
 
-                    # Extract event data fields
                     if event_data is not None:
                         data_fields = {}
                         for data in event_data.findall("Data", {}):
@@ -173,7 +164,6 @@ def _parse_syslog_line(line: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-# --- JSON LOG PARSING ---
 def _parse_json_line(line: str) -> Optional[Dict[str, Any]]:
     """Parse a single JSON log line."""
     try:
@@ -199,7 +189,6 @@ def _emit_evidence_from_log_entry(
 
     message = log_entry.get("message") or log_entry.get("raw") or ""
 
-    # Emit the full log line as COMMAND_LINE (generic container for log content)
     yield Evidence(
         evidence_id=f"log::{log_hash}::{hash(message) & 0xFFFFFFFF}",
         entity_type=EntityType.COMMAND_LINE,
@@ -211,7 +200,6 @@ def _emit_evidence_from_log_entry(
         sha256_hash=None,
     )
 
-    # Extract user
     user = log_entry.get("user") or log_entry.get("UserID")
     if user and isinstance(user, str):
         yield Evidence(
@@ -225,10 +213,8 @@ def _emit_evidence_from_log_entry(
             sha256_hash=None,
         )
 
-    # Extract hostname as IP or domain
     host = log_entry.get("hostname") or log_entry.get("computer")
     if host and isinstance(host, str):
-        # Basic IP/domain detection (full extraction in correlate/extractor.py)
         yield Evidence(
             evidence_id=f"log_host::{log_hash}::{host}",
             entity_type=EntityType.DOMAIN if "." in host else EntityType.IP,
@@ -240,7 +226,6 @@ def _emit_evidence_from_log_entry(
             sha256_hash=None,
         )
 
-    # Extract process
     proc = log_entry.get("app_name") or log_entry.get("process_id")
     if proc and isinstance(proc, str):
         yield Evidence(
@@ -275,7 +260,6 @@ def ingest_log_file(
 
     logger.info(f"Ingesting log file: {log_path}")
 
-    # Compute file hash
     with open(log_path, "rb") as f:
         log_hash = compute_sha256(f.read())
 
@@ -294,7 +278,6 @@ def ingest_log_file(
                 entry_count += 1
 
         else:
-            # Text-based logs: syslog, JSON, generic
             with open(log_path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     if entry_count >= max_entries:
@@ -305,7 +288,6 @@ def ingest_log_file(
                     if not stripped:
                         continue
 
-                    # Try JSON first
                     if stripped.startswith("{"):
                         parsed = _parse_json_line(stripped)
                         if parsed is not None:
@@ -315,7 +297,6 @@ def ingest_log_file(
                             entry_count += 1
                             continue
 
-                    # Try syslog
                     parsed = _parse_syslog_line(stripped)
                     if parsed is not None:
                         yield from _emit_evidence_from_log_entry(
@@ -324,7 +305,6 @@ def ingest_log_file(
                         entry_count += 1
                         continue
 
-                    # Fallback: treat as raw message
                     yield Evidence(
                         evidence_id=f"log_raw::{log_hash}::{hash(stripped) & 0xFFFFFFFF}",
                         entity_type=EntityType.COMMAND_LINE,

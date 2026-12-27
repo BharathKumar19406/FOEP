@@ -1,4 +1,3 @@
-# src/foep/threat/threat_detector.py
 """
 Advanced threat detection engine for FOEP.
 
@@ -55,11 +54,9 @@ class ThreatDetectionEngine:
         """
         cache_key = f"{evidence.entity_type.value}:{evidence.entity_value}"
         
-        # Check cache first
         if cache_key in self.threat_cache:
             return self.threat_cache[cache_key]
         
-        # Route to appropriate detector based on entity type
         threat_intel = None
         
         if evidence.entity_type == EntityType.HASH:
@@ -75,7 +72,6 @@ class ThreatDetectionEngine:
         elif evidence.entity_type == EntityType.COMMAND_LINE:
             threat_intel = self.detectors['command_line'].detect(evidence)
         
-        # Cache result
         if threat_intel:
             self.threat_cache[cache_key] = threat_intel
         
@@ -134,7 +130,6 @@ class BaseThreatDetector(ABC):
         if not indicators:
             return 0.0
         
-        # Weighted average of confidence scores
         total = sum(ind.confidence * 100 for ind in indicators)
         return min(100.0, total / len(indicators))
     
@@ -150,20 +145,15 @@ class BaseThreatDetector(ABC):
 class MalwareHashDetector(BaseThreatDetector):
     """Detect malicious file hashes using known malware databases."""
     
-    # Known malware hash indicators (sha256)
     KNOWN_MALWARE = {
-        # Emotet variants
         '69a26c7f9c4c8c44c88d7c9c8e3a3b3c': ('emotet', 0.95, 'Known Emotet malware variant'),
-        # Ransomware samples
         '2a4c6e8f0a2b4d6e8f0a2b4d6e8f0a2b': ('ransomware', 0.90, 'Known ransomware sample'),
-        # Trojan samples
         '1b3d5f7a9c1e3f5b7d9f1a3b5c7d9e1f': ('trojan', 0.88, 'Known trojan sample'),
     }
     
-    # Suspicious hash patterns (entropy, size, etc.)
     SUSPICIOUS_PATTERNS = {
-        'high_entropy': lambda h: len(set(h)) > 30,  # Many unique chars = compressed/encrypted
-        'double_extension': lambda h: h.count('.') > 1,  # Like .exe.txt
+        'high_entropy': lambda h: len(set(h)) > 30,
+        'double_extension': lambda h: h.count('.') > 1,
     }
     
     def detect(self, evidence: Evidence) -> Optional[ThreatIntelligence]:
@@ -174,7 +164,6 @@ class MalwareHashDetector(BaseThreatDetector):
         hash_value = evidence.entity_value.lower()
         indicators = []
         
-        # Check against known malware database
         if hash_value in self.KNOWN_MALWARE:
             malware_type, confidence, description = self.KNOWN_MALWARE[hash_value]
             indicators.append(ThreatIndicator(
@@ -183,7 +172,6 @@ class MalwareHashDetector(BaseThreatDetector):
                 description=description,
             ))
         
-        # Check suspicious patterns
         metadata = evidence.metadata or {}
         filename = metadata.get('filename', '')
         
@@ -221,7 +209,6 @@ class MalwareHashDetector(BaseThreatDetector):
 class MaliciousDomainDetector(BaseThreatDetector):
     """Detect malicious domains using pattern recognition and threat feeds."""
     
-    # Known malicious domains
     KNOWN_MALICIOUS_DOMAINS = {
         'malicious.ru': ('command_and_control', 0.98),
         'botnet-c2.xyz': ('command_and_control', 0.95),
@@ -229,12 +216,11 @@ class MaliciousDomainDetector(BaseThreatDetector):
         'malware-distribution.com': ('malware_distribution', 0.96),
     }
     
-    # Suspicious domain patterns
     SUSPICIOUS_PATTERNS = [
-        r'.*-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}\..*',  # IP-like domains
-        r'.*\.bit$',  # Tor exit node domain TLD
-        r'.*\.onion$',  # Tor network
-        r'.*[a-z]{10,}[0-9]{5,}\..*',  # Random char+number pattern
+        r'.*-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}\..*',
+        r'.*\.bit$',
+        r'.*\.onion$',
+        r'.*[a-z]{10,}[0-9]{5,}\..*',
     ]
     
     def detect(self, evidence: Evidence) -> Optional[ThreatIntelligence]:
@@ -245,7 +231,6 @@ class MaliciousDomainDetector(BaseThreatDetector):
         domain = evidence.entity_value.lower()
         indicators = []
         
-        # Check against known malicious domains
         if domain in self.KNOWN_MALICIOUS_DOMAINS:
             threat_type, confidence = self.KNOWN_MALICIOUS_DOMAINS[domain]
             indicators.append(ThreatIndicator(
@@ -254,7 +239,6 @@ class MaliciousDomainDetector(BaseThreatDetector):
                 description=f"Known {threat_type} domain",
             ))
         
-        # Check suspicious patterns
         for pattern in self.SUSPICIOUS_PATTERNS:
             if re.match(pattern, domain):
                 indicators.append(ThreatIndicator(
@@ -291,22 +275,19 @@ class MaliciousDomainDetector(BaseThreatDetector):
 class MaliciousIPDetector(BaseThreatDetector):
     """Detect malicious IPs using geolocation, reputation, and threat feeds."""
     
-    # Known malicious IPs (C2 servers, etc.)
     KNOWN_MALICIOUS_IPS = {
         '192.168.1.100': ('scanner', 0.75),
         '203.0.113.45': ('botnet_c2', 0.92),
         '198.51.100.10': ('malware_distribution', 0.88),
     }
     
-    # Suspicious geolocation
-    SUSPICIOUS_COUNTRIES = {'KP', 'IR', 'SY'}  # North Korea, Iran, Syria
+    SUSPICIOUS_COUNTRIES = {'KP', 'IR', 'SY'}
     
-    # Private/reserved ranges to flag
     RESERVED_RANGES = [
-        (0, 16777215),           # 0.0.0.0/8
-        (167772160, 184549375),  # 10.0.0.0/8
-        (2886729728, 2887778303),  # 172.16.0.0/12
-        (3232235520, 3232301055),  # 192.168.0.0/16
+        (0, 16777215),
+        (167772160, 184549375),
+        (2886729728, 2887778303),
+        (3232235520, 3232301055),
     ]
     
     def detect(self, evidence: Evidence) -> Optional[ThreatIntelligence]:
@@ -317,7 +298,6 @@ class MaliciousIPDetector(BaseThreatDetector):
         ip = evidence.entity_value
         indicators = []
         
-        # Check against known malicious IPs
         if ip in self.KNOWN_MALICIOUS_IPS:
             threat_type, confidence = self.KNOWN_MALICIOUS_IPS[ip]
             indicators.append(ThreatIndicator(
@@ -326,7 +306,6 @@ class MaliciousIPDetector(BaseThreatDetector):
                 description=f"Known {threat_type} IP",
             ))
         
-        # Check for suspicious geolocation
         metadata = evidence.metadata or {}
         country_code = metadata.get('country_code', '')
         if country_code in self.SUSPICIOUS_COUNTRIES:
@@ -336,9 +315,8 @@ class MaliciousIPDetector(BaseThreatDetector):
                 description=f"IP located in {country_code}",
             ))
         
-        # Check for abnormal ports in metadata
         open_ports = metadata.get('open_ports', [])
-        risky_ports = [23, 445, 3389]  # Telnet, SMB, RDP
+        risky_ports = [23, 445, 3389]
         if any(p in open_ports for p in risky_ports):
             indicators.append(ThreatIndicator(
                 indicator_type="risky_ports_exposed",
@@ -393,7 +371,6 @@ class MaliciousURLDetector(BaseThreatDetector):
         url = evidence.entity_value.lower()
         indicators = []
         
-        # Check known malicious URLs
         if url in self.KNOWN_MALICIOUS_URLS:
             threat_type, confidence = self.KNOWN_MALICIOUS_URLS[url]
             indicators.append(ThreatIndicator(
@@ -402,7 +379,6 @@ class MaliciousURLDetector(BaseThreatDetector):
                 description=f"Known {threat_type} URL",
             ))
         
-        # Check suspicious patterns
         for pattern in self.SUSPICIOUS_PATTERNS:
             if re.search(pattern, url):
                 indicators.append(ThreatIndicator(
@@ -439,11 +415,11 @@ class BehavioralThreatDetector(BaseThreatDetector):
     """Detect behavioral threats (registry, file activity, etc.)."""
     
     SUSPICIOUS_REGISTRY_KEYS = [
-        r'.*\\Run$',  # Autorun locations
+        r'.*\\Run$',
         r'.*\\RunOnce$',
         r'.*CurrentVersion\\Run.*',
         r'.*Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Run.*',
-        r'.*Shell\\Open\\Command.*',  # Shell associations
+        r'.*Shell\\Open\\Command.*',
     ]
     
     def detect(self, evidence: Evidence) -> Optional[ThreatIntelligence]:
@@ -454,7 +430,6 @@ class BehavioralThreatDetector(BaseThreatDetector):
         file_path = evidence.entity_value
         indicators = []
         
-        # Check for suspicious file paths/names
         for pattern in self.SUSPICIOUS_REGISTRY_KEYS:
             if re.search(pattern, file_path, re.IGNORECASE):
                 indicators.append(ThreatIndicator(
@@ -499,7 +474,6 @@ class NetworkThreatDetector(BaseThreatDetector):
     
     def detect(self, evidence: Evidence) -> Optional[ThreatIntelligence]:
         """Detect network threats."""
-        # This detector handles custom entity processing if needed
         return None
 
 
@@ -523,7 +497,6 @@ class ProcessThreatDetector(BaseThreatDetector):
         command_line = evidence.entity_value.lower()
         indicators = []
         
-        # Check for suspicious process names (use for living-off-the-land attacks)
         for susp_process in self.SUSPICIOUS_PROCESS_NAMES:
             if susp_process.lower() in command_line:
                 indicators.append(ThreatIndicator(

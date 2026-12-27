@@ -1,5 +1,3 @@
-# src/foep/report/generator.py
-
 import json
 import logging
 import os
@@ -42,16 +40,14 @@ class ReportGenerator:
         self.neo4j_uri = neo4j_uri
         self.redactor = redactor or Redactor(
             redact_emails=False
-        )  # Default: minimal redaction
+        )
 
-        # Set up Jinja2 environment
         if template_dir:
             template_path = Path(template_dir).resolve()
             if not template_path.exists():
                 raise ValueError(f"Template directory not found: {template_path}")
             loader = FileSystemLoader(str(template_path))
         else:
-            # Use built-in templates
             loader = FileSystemLoader(str(Path(__file__).parent / "templates"))
 
         self.env = Environment(
@@ -85,13 +81,10 @@ class ReportGenerator:
         output_path = Path(output_path).resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Apply redaction
         redacted_evidence = [self.redactor.redact_evidence(ev) for ev in evidence_list]
 
-        # Prepare report context
         context = self._build_report_context(redacted_evidence, case_info, custody)
 
-        # Render template
         if format.lower() == "html":
             return self._render_html(context, output_path)
         elif format.lower() == "pdf":
@@ -99,7 +92,6 @@ class ReportGenerator:
         else:
             raise ValueError(f"Unsupported format: {format}. Use 'pdf' or 'html'.")
 
-    # ✅ SANITIZE METHOD: MUST BE AT CLASS LEVEL (NOT NESTED)
     def _sanitize_evidence_metadata(self, evidence_list: List[Evidence]) -> List[Evidence]:
         """
         Remove chain_of_custody and internal scoring fields from evidence for external reports.
@@ -108,12 +100,9 @@ class ReportGenerator:
         sanitized = []
         for ev in evidence_list:
             clean_meta = dict(ev.metadata)
-            # ✅ Remove sensitive/internal fields
             clean_meta.pop("chain_of_custody", None)
             clean_meta.pop("credibility_adjustments", None)
             clean_meta.pop("original_credibility_score", None)
-            # Optional: also remove raw timestamps if desired
-            # clean_meta.pop("created_at", None)
             
             sanitized.append(
                 Evidence(
@@ -137,10 +126,8 @@ class ReportGenerator:
     ) -> Dict[str, Any]:
         """Build context dictionary for Jinja2 template."""
         
-        # ✅ SANITIZE BEFORE PROCESSING
         evidence_list = self._sanitize_evidence_metadata(evidence_list)
 
-        # Group evidence by observation type
         evidence_by_type = {}
         for ev in evidence_list:
             obs_type = ev.observation_type.value
@@ -148,12 +135,10 @@ class ReportGenerator:
                 evidence_by_type[obs_type] = []
             evidence_by_type[obs_type].append(ev)
 
-        # Extract unique entities for summary
         unique_entities = set()
         for ev in evidence_list:
             unique_entities.add((ev.entity_type.value, ev.entity_value))
 
-        # Build Neo4j exploration URL if available
         neo4j_url = None
         if self.neo4j_uri:
             uri_parts = self.neo4j_uri.replace("bolt://", "").replace("neo4j://", "")
@@ -195,7 +180,6 @@ class ReportGenerator:
         template = self.env.get_template("report.html")
         html_content = template.render(**context)
 
-        # Add CSS for print-friendly PDF
         css_path = Path(__file__).parent / "templates" / "report.css"
         css = CSS(filename=str(css_path)) if css_path.exists() else None
 
@@ -215,11 +199,9 @@ class ReportGenerator:
             return "unknown"
 
 
-# --- BUILT-IN TEMPLATES ---
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 _TEMPLATE_DIR.mkdir(exist_ok=True)
 
-# Default HTML template (updated to avoid raw JSON)
 _REPORT_HTML = """
 <!DOCTYPE html>
 <html lang="en">
@@ -319,13 +301,11 @@ _REPORT_HTML = """
 </html>
 """
 
-# Write default template
 _REPORT_HTML_PATH = _TEMPLATE_DIR / "report.html"
 if not _REPORT_HTML_PATH.exists():
     with open(_REPORT_HTML_PATH, "w") as f:
         f.write(_REPORT_HTML)
 
-# Default CSS
 _REPORT_CSS = """
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;

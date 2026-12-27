@@ -1,4 +1,3 @@
-# src/foep/ingest/osint/virustotal.py
 import logging
 import requests
 from typing import Generator, Dict, Any

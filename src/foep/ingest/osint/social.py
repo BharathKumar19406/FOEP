@@ -1,5 +1,3 @@
-# src/foep/ingest/osint/social.py
-
 import logging
 from bs4 import BeautifulSoup
 import re
@@ -39,12 +37,10 @@ class OSINTCollector:
         return SOURCE_REPUTATION_REGISTRY.get(source, 50)
 
 
-# --- GITHUB ---
 class GitHubCollector(OSINTCollector):
     BASE_URL = "https://api.github.com"
 
     def collect_user(self, username: str) -> Generator[Evidence, None, None]:
-        # ✅ Handle both dict and Pydantic config objects
         config_dict = self.config if isinstance(self.config, dict) else self.config.model_dump()
         if not config_dict.get("github", {}).get("enabled", False):
             logger.warning("GitHub collection disabled in config")
@@ -53,7 +49,6 @@ class GitHubCollector(OSINTCollector):
         token = config_dict.get("github", {}).get("api_token")
         headers = {"Accept": "application/vnd.github.v3+json"}
         if token:
-            # Handle SecretStr from Pydantic config
             actual_token = (
                 token.get_secret_value()
                 if hasattr(token, "get_secret_value")
@@ -75,7 +70,6 @@ class GitHubCollector(OSINTCollector):
 
             credibility = self._get_credibility_score("github")
 
-            # User profile
             metadata = {
                 "name": user_data.get("name"),
                 "bio": user_data.get("bio"),
@@ -96,7 +90,6 @@ class GitHubCollector(OSINTCollector):
                 sha256_hash=None,
             )
 
-            # Email (if public)
             email = user_data.get("email")
             if email:
                 yield Evidence(
@@ -110,7 +103,6 @@ class GitHubCollector(OSINTCollector):
                     sha256_hash=None,
                 )
 
-            # Repositories
             repos_url = user_data.get("repos_url")
             if repos_url:
                 repos_response = self.session.get(
@@ -118,7 +110,7 @@ class GitHubCollector(OSINTCollector):
                 )
                 repos_response.raise_for_status()
                 repos = repos_response.json()
-                for repo in repos[:20]:  # Limit to 20 repos
+                for repo in repos[:20]:
                     repo_metadata = {
                         "name": repo.get("name"),
                         "description": repo.get("description"),
@@ -145,7 +137,6 @@ class GitHubCollector(OSINTCollector):
     def collect_search(
         self, query: str, max_results: int = 10
     ) -> Generator[Evidence, None, None]:
-        # ✅ Handle both dict and Pydantic config objects
         config_dict = self.config if isinstance(self.config, dict) else self.config.model_dump()
         if not config_dict.get("github", {}).get("enabled", False):
             return
@@ -153,7 +144,6 @@ class GitHubCollector(OSINTCollector):
         token = config_dict.get("github", {}).get("api_token")
         headers = {"Accept": "application/vnd.github.v3+json"}
         if token:
-            # Handle SecretStr from Pydantic config
             actual_token = (
                 token.get_secret_value()
                 if hasattr(token, "get_secret_value")
@@ -174,31 +164,26 @@ class GitHubCollector(OSINTCollector):
                 username = item.get("login")
                 if username:
                     yield from self.collect_user(username)
-                    time.sleep(0.1)  # Rate limit courtesy
+                    time.sleep(0.1)
         except Exception as e:
             logger.error(f"GitHub search error: {e}")
 
 
-# --- TWITTER/X ---
-
 class TwitterCollector(OSINTCollector):
-    BASE_URL = "https://api.twitter.com/2"  # ← v2 API (Essential Access)
+    BASE_URL = "https://api.twitter.com/2"
 
     def collect_user(self, username: str) -> Generator[Evidence, None, None]:
-        # ✅ Handle both dict and Pydantic config objects
         config_dict = self.config if isinstance(self.config, dict) else self.config.model_dump()
         twitter_config = config_dict.get("twitter", {})
         if not twitter_config.get("enabled", False):
             logger.warning("Twitter collection disabled in config")
             return
 
-        # ✅ Use Bearer Token (v2 only needs this)
         bearer_token = twitter_config.get("bearer_token")
         if not bearer_token:
             logger.error("Twitter bearer_token missing in config")
             return
 
-        # ✅ Extract raw string from SecretStr
         token_value = bearer_token.get_secret_value() if hasattr(bearer_token, 'get_secret_value') else bearer_token
 
         headers = {"Authorization": f"Bearer {token_value}"}
@@ -219,7 +204,6 @@ class TwitterCollector(OSINTCollector):
             data = response.json()
             user = data.get("data", {})
             
-            # ✅ Emit user evidence
             yield Evidence(
                 evidence_id=f"twitter_user::{username}",
                 entity_type=EntityType.USERNAME,
@@ -249,9 +233,8 @@ class TwitterCollector(OSINTCollector):
     def collect_tweets(self, username: str, max_tweets: int = 10) -> Generator[Evidence, None, None]:
         # Twitter v2 API tweets endpoint requires Academic Access (not Essential)
         logger.warning(f"Twitter tweets collection requires Academic Access tier (not implemented)")
-        return iter(())  # Return empty iterator instead of None
+        return iter(())
 
-# --- LINKEDIN (Public Profiles Only) ---
 
 class LinkedInCollector(OSINTCollector):
     """
@@ -261,19 +244,16 @@ class LinkedInCollector(OSINTCollector):
     """
     
     def collect_profile(self, username: str) -> Generator[Evidence, None, None]:
-        # ✅ Handle both dict and Pydantic config objects
         config_dict = self.config if isinstance(self.config, dict) else self.config.model_dump()
         if not config_dict.get("linkedin", {}).get("enabled", False):
             logger.warning("LinkedIn collection disabled in config")
             return
 
-        # ✅ Try direct public profile fetch (most reliable method)
         html = self._fetch_direct_profile(username)
         if html:
             yield from self._parse_profile(html, username)
             return
 
-        # Fallback: Google Cache (if direct fails)
         html = self._fetch_google_cache(username)
         if html:
             yield from self._parse_profile(html, username)
@@ -296,7 +276,6 @@ class LinkedInCollector(OSINTCollector):
 
         try:
             response = self.session.get(url, headers=headers, timeout=15)
-            # ✅ Verify it's a real profile (not login/404)
             if (
                 response.status_code == 200
                 and "profile" in response.text.lower()
@@ -327,8 +306,6 @@ class LinkedInCollector(OSINTCollector):
     def _parse_profile(self, html: str, username: str) -> Generator[Evidence, None, None]:
         """Parse LinkedIn HTML robustly."""
         try:
-            # ✅ Method 1: Extract from embedded JSON (most reliable)
-            # Look for window.__INITIAL_STATE__ or similar
             json_match = re.search(r'({"profile":.*?})\s*</script>', html)
             if json_match:
                 try:
@@ -344,10 +321,8 @@ class LinkedInCollector(OSINTCollector):
                     if not name:
                         name = username.replace("-", " ").title()
 
-                    # Extract summary
                     summary = ""
                     try:
-                        # Try to find summary in data
                         summary = data.get("summary", "")
                     except:
                         pass
@@ -376,8 +351,6 @@ class LinkedInCollector(OSINTCollector):
                 except:
                     pass
 
-            # ✅ Method 2: Extract from HTML title/meta
-            # Title format: "Name - Headline | LinkedIn"
             title_match = re.search(r'<title>([^<]+)</title>', html)
             title = title_match.group(1) if title_match else ""
             
@@ -389,11 +362,9 @@ class LinkedInCollector(OSINTCollector):
                 name = title.replace(" | LinkedIn", "").strip()
                 headline = ""
 
-            # Meta description
             desc_match = re.search(r'<meta name="description" content="([^"]*)"', html)
             description = desc_match.group(1) if desc_match else ""
 
-            # Clean up Google Search titles
             if name.lower() in ["google search", "linkedin", ""]:
                 return
 
@@ -417,7 +388,6 @@ class LinkedInCollector(OSINTCollector):
                     sha256_hash=None
                 )
 
-                # ✅ Extract emails from description
                 emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", description)
                 for email in set(emails):
                     if not email.endswith("linkedin.com"):
@@ -435,7 +405,6 @@ class LinkedInCollector(OSINTCollector):
         except Exception as e:
             logger.warning(f"LinkedIn parsing failed for {username}: {e}")
 
-# --- PUBLIC INTERFACE ---
 def collect_social_osint(
     platform: str,
     identifier: str,
@@ -468,7 +437,6 @@ def collect_social_osint(
         collector = LinkedInCollector(config)
         yield from collector.collect_profile(identifier)
     elif platform == "domain":
-        # Basic DNS lookup
         import socket
         try:
             ip = socket.gethostbyname(identifier)

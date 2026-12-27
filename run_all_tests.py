@@ -10,7 +10,6 @@ import subprocess
 import json
 from pathlib import Path
 
-# Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 def run_command(cmd, cwd=None):
@@ -72,7 +71,6 @@ def test_integration_tests():
     for test_file in integration_test_files:
         if os.path.exists(test_file):
             print(f"Running {test_file}...")
-            # Integration tests may need Neo4j running
             success, stdout, stderr = run_command(f"python -m pytest {test_file} -v")
             if success:
                 print(f"✅ PASS: {test_file}")
@@ -105,10 +103,8 @@ def test_individual_test_modules():
         if os.path.exists(test_file):
             print(f"Testing {test_file} import...")
             try:
-                # Import the test module
                 spec = __import__(module_name, fromlist=[''])
                 if hasattr(spec, 'main'):
-                    # Run main if it exists
                     spec.main()
                 print(f"✅ PASS: {test_file} import")
                 passed += 1
@@ -156,27 +152,22 @@ def main():
     total_passed = 0
     total_failed = 0
     
-    # Test 1: File structure
     p, f = test_test_file_structure()
     total_passed += p
     total_failed += f
     
-    # Test 2: Individual module imports
     p, f = test_individual_test_modules()
     total_passed += p
     total_failed += f
     
-    # Test 3: Unit tests
     p, f = test_unit_tests()
     total_passed += p
     total_failed += f
     
-    # Test 4: Integration tests
     p, f = test_integration_tests()
     total_passed += p
     total_failed += f
     
-    # Final summary
     print("\n" + "=" * 60)
     print("📊 COMPLETE TEST RESULTS SUMMARY")
     print("=" * 60)

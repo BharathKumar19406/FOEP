@@ -53,7 +53,6 @@ class AbuseIPDBCollector:
                 total_reports = abuse_data.get("totalReports", 0)
                 is_whitelisted = abuse_data.get("isWhitelisted", False)
                 
-                # Determine threat level
                 if is_whitelisted:
                     threat_level = "benign"
                 elif confidence_score >= 75:

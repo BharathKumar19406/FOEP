@@ -16,7 +16,6 @@ class DomainCollector:
         self.config = config
 
     def check_domain(self, domain: str) -> Generator[Evidence, None, None]:
-        # 1. DNS Resolution
         ip = None
         try:
             ip = socket.gethostbyname(domain)
@@ -33,7 +32,6 @@ class DomainCollector:
         except Exception as e:
             logger.warning(f"DNS resolution failed for {domain}: {e}")
 
-        # 2. Enrich Domain
         virustotal_enabled = getattr(self.config.virustotal, 'enabled', False)
         if virustotal_enabled:
             vt_collector = VirusTotalCollector(self.config)
@@ -49,7 +47,6 @@ class DomainCollector:
             whois_collector = WHOISHistoryCollector(self.config)
             yield from whois_collector.check_domain(domain)
 
-        # 3. Enrich IP (if resolved)
         if ip:
             shodan_enabled = getattr(self.config.shodan, 'enabled', False)
             if shodan_enabled:

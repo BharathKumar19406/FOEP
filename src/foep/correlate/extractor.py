@@ -1,5 +1,3 @@
-# src/foep/correlate/extractor.py
-
 import ipaddress
 import logging
 import re
@@ -19,7 +17,6 @@ class EntityExtractor:
     """
 
     def __init__(self):
-        # Precompile regex patterns for performance
         self.patterns = {
             EntityType.IP: re.compile(
                 r"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b"
@@ -36,7 +33,6 @@ class EntityExtractor:
             EntityType.URL: re.compile(r"https?://[^\s<>\"]+|www\.[^\s<>\"]+"),
         }
 
-        # Common false positive filters
         self.false_positive_domains = {
             "localhost",
             "example.com",
@@ -59,12 +55,10 @@ class EntityExtractor:
             logger.warning("Non-Evidence object passed to extractor")
             return
 
-        # Extract from entity_value
         yield from self._extract_from_text(
             evidence.entity_value, evidence, evidence.entity_type
         )
 
-        # Extract from metadata (recursively)
         yield from self._extract_from_metadata(evidence.metadata, evidence)
 
     def _extract_from_text(
@@ -77,9 +71,8 @@ class EntityExtractor:
         if not isinstance(text, str) or not text.strip():
             return
 
-        extracted: Set[str] = set()  # Deduplicate within this text
+        extracted: Set[str] = set()
 
-        # IP addresses
         for match in self.patterns[EntityType.IP].finditer(text):
             ip_str = match.group()
             if self._is_valid_ip(ip_str) and ip_str not in self.false_positive_ips:
@@ -89,7 +82,6 @@ class EntityExtractor:
                         ip_str, EntityType.IP, source_evidence
                     )
 
-        # Emails
         for match in self.patterns[EntityType.EMAIL].finditer(text):
             email = match.group().lower()
             if email not in extracted:
@@ -98,7 +90,6 @@ class EntityExtractor:
                     email, EntityType.EMAIL, source_evidence
                 )
 
-        # Domains (from URLs or standalone)
         for match in self.patterns[EntityType.URL].finditer(text):
             url = match.group()
             domain = self._extract_domain_from_url(url)
@@ -112,7 +103,6 @@ class EntityExtractor:
                         domain, EntityType.DOMAIN, source_evidence
                     )
 
-        # Standalone domains
         for match in self.patterns[EntityType.DOMAIN].finditer(text):
             domain = match.group().lower()
             if (
@@ -125,7 +115,6 @@ class EntityExtractor:
                     domain, EntityType.DOMAIN, source_evidence
                 )
 
-        # Hashes
         for match in self.patterns[EntityType.HASH].finditer(text):
             hash_val = match.group().lower()
             if hash_val not in extracted:
@@ -160,7 +149,6 @@ class EntityExtractor:
         """Validate IP and exclude private/reserved ranges if needed."""
         try:
             ip = ipaddress.ip_address(ip_str)
-            # Keep all IPs (including private) — let investigator decide relevance
             return True
         except ValueError:
             return False
@@ -226,7 +214,6 @@ class EntityExtractor:
         if extra_meta:
             metadata.update(extra_metadata)
 
-        # Inherit credibility (or slightly reduce for extracted entities)
         credibility = max(source_evidence.credibility_score - 5, 0)
 
         return Evidence(
@@ -241,7 +228,6 @@ class EntityExtractor:
         )
 
 
-# --- PUBLIC INTERFACE ---
 def extract_identifiers(evidence: Evidence) -> List[Evidence]:
     """
     Public API to extract all identifiers from an Evidence object.

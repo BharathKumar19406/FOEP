@@ -992,7 +992,7 @@ json_report = generator.render_json_report(verdict)
 
 ```bash
 # Execute full threat detection pipeline with sample data
-cd /workspaces/FOEP
+cd FOEP
 python scripts/threat_detection_demo.py
 
 # Output files will be generated in threat_detection_results/:

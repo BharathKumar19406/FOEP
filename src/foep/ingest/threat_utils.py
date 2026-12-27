@@ -1,4 +1,3 @@
-# src/foep/ingest/threat_utils.py
 """
 Utility functions for threat detection during evidence ingestion.
 
@@ -57,12 +56,10 @@ class ThreatDetectionIngest:
         detector = cls.get_detector()
         aggregator = cls.get_aggregator()
         
-        # First try local detection
         local_threat = detector.detect_threats(evidence)
         if local_threat:
             return local_threat
         
-        # Then try aggregated threat intelligence
         aggregated_threat = aggregator.aggregate_threats(evidence)
         return aggregated_threat
     
@@ -120,7 +117,6 @@ def enrich_evidence_with_threat_intel(evidence: Evidence) -> Evidence:
     threat_intel = ThreatDetectionIngest.analyze_evidence(evidence)
     
     if threat_intel:
-        # Add threat info to metadata
         if evidence.metadata is None:
             evidence.metadata = {}
         
@@ -133,7 +129,6 @@ def enrich_evidence_with_threat_intel(evidence: Evidence) -> Evidence:
             'recommendations': threat_intel.recommendations,
         }
         
-        # Adjust credibility score based on threat level
         if threat_intel.is_malicious:
             evidence.credibility_score = max(evidence.credibility_score - 20, 0)
     
@@ -190,7 +185,7 @@ def filter_evidence_by_threat_level(
 
 def get_high_priority_evidence(
     evidence_list: List[Evidence],
-    priority_threshold: float = 0.7  # 70% threat score
+    priority_threshold: float = 0.7
 ) -> List[Evidence]:
     """
     Get high-priority evidence for immediate review.
@@ -210,7 +205,6 @@ def get_high_priority_evidence(
         if threat and threat.threat_score / 100 >= priority_threshold:
             high_priority.append((evidence, threat.threat_score))
     
-    # Sort by threat score (descending)
     high_priority.sort(key=lambda x: x[1], reverse=True)
     
     return [evidence for evidence, _ in high_priority]
@@ -243,7 +237,6 @@ def create_threat_summary(evidence_list: List[Evidence]) -> Dict[str, Any]:
                     indicators_by_type[indicator_type] = 0
                 indicators_by_type[indicator_type] += 1
     
-    # Calculate statistics
     threat_levels = {}
     for threat in threats:
         level = threat.threat_level.value

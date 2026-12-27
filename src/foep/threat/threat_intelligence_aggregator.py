@@ -1,4 +1,3 @@
-# src/foep/threat/threat_intelligence_aggregator.py
 """
 Threat Intelligence Aggregator for FOEP.
 
@@ -26,10 +25,10 @@ logger = logging.getLogger(__name__)
 class ThreatFeedConfig:
     """Configuration for a threat intelligence feed."""
     name: str
-    source_type: str  # 'api', 'feed', 'local'
+    source_type: str
     enabled: bool = True
-    priority: int = 1  # Higher priority feeds rated higher
-    cache_duration: int = 3600  # Cache for 1 hour by default
+    priority: int = 1
+    cache_duration: int = 3600
 
 
 class ThreatIntelligenceAggregator:
@@ -70,7 +69,6 @@ class ThreatIntelligenceAggregator:
         source_results: Dict[str, Any] = {}
         threat_scores_list: List[float] = []
         
-        # Query enabled feeds (in order of priority)
         enabled_feeds = sorted(
             [f for f in self.feeds.values() if f.enabled],
             key=lambda x: x.priority,
@@ -79,7 +77,6 @@ class ThreatIntelligenceAggregator:
         
         for feed_config in enabled_feeds:
             try:
-                # Try to get threat data from feed
                 feed_result = self._query_feed(feed_config, evidence)
                 
                 if feed_result and 'indicators' in feed_result:
@@ -87,7 +84,6 @@ class ThreatIntelligenceAggregator:
                     all_indicators.extend(indicators)
                     source_results[feed_config.name] = feed_result
                     
-                    # Collect threat scores
                     if 'threat_score' in feed_result:
                         threat_scores_list.append(feed_result['threat_score'])
                         
@@ -98,7 +94,6 @@ class ThreatIntelligenceAggregator:
         if not all_indicators:
             return None
         
-        # Aggregate results
         aggregated_threat_intel = self._create_aggregated_result(
             evidence,
             all_indicators,
@@ -112,7 +107,6 @@ class ThreatIntelligenceAggregator:
         """Query a specific threat feed."""
         cache_key = f"{feed_config.name}:{evidence.entity_value}"
         
-        # Check cache first
         cache_entry = self.cache.get(cache_key)
         if cache_entry and cache_entry['timestamp'] > datetime.utcnow() - timedelta(seconds=feed_config.cache_duration):
             return cache_entry['data']
@@ -129,7 +123,6 @@ class ThreatIntelligenceAggregator:
         elif feed_config.name == 'local_malware_db':
             result = self._mock_local_db_query(evidence)
         
-        # Cache result
         if result:
             self.cache[cache_key] = {
                 'timestamp': datetime.utcnow(),
@@ -186,7 +179,6 @@ class ThreatIntelligenceAggregator:
     
     def _mock_virustotal_query(self, evidence: Evidence) -> Optional[Dict[str, Any]]:
         """Mock VirusTotal API query."""
-        # Known malware hashes
         known_malware = {
             '69a26c7f9c4c8c44c88d7c9c8e3a3b3c': {'detections': 56, 'type': 'Emotet'},
             '2a4c6e8f0a2b4d6e8f0a2b4d6e8f0a2b': {'detections': 48, 'type': 'Ransomware'},
@@ -209,7 +201,6 @@ class ThreatIntelligenceAggregator:
     
     def _mock_local_db_query(self, evidence: Evidence) -> Optional[Dict[str, Any]]:
         """Query local threat database."""
-        # Local threat indicators
         local_threats = {
             'suspicious.bat': {'risk': 'medium', 'reason': 'Batch script'},
             'admin.exe': {'risk': 'high', 'reason': 'Privilege escalation attempt'},
@@ -240,13 +231,11 @@ class ThreatIntelligenceAggregator:
     ) -> ThreatIntelligence:
         """Create aggregated threat intelligence result."""
         
-        # Calculate aggregated threat score (weighted average)
         if threat_scores:
             avg_score = sum(threat_scores) / len(threat_scores)
         else:
             avg_score = sum(ind.confidence * 100 for ind in indicators) / len(indicators)
         
-        # Determine threat level
         if avg_score >= 80:
             threat_level = ThreatLevel.CRITICAL
         elif avg_score >= 60:
@@ -258,7 +247,6 @@ class ThreatIntelligenceAggregator:
         else:
             threat_level = ThreatLevel.INFO
         
-        # Generate recommendations based on sources
         recommendations = self._generate_recommendations(avg_score, len(source_results))
         
         return ThreatIntelligence(

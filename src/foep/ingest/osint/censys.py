@@ -82,7 +82,7 @@ class CensysCollector:
                 
                 yield Evidence(
                     evidence_id=f"censys_cert::{serial}",
-                    entity_type=EntityType.HASH,  # Certificate serial is hash-like
+                    entity_type=EntityType.HASH,
                     entity_value=serial,
                     observation_type=ObservationType.OSINT_REPUTATION,
                     source="censys",
@@ -104,7 +104,7 @@ class CensysCollector:
 
 def collect_censys_data(
     query_value: str,
-    query_type: str,  # 'ip', 'certificate'
+    query_type: str,
     config: Dict[str, Any]
 ) -> Generator[Evidence, None, None]:
     """

@@ -1,5 +1,3 @@
-# src/foep/core/pipeline.py
-
 import logging
 import time
 from pathlib import Path
@@ -57,7 +55,7 @@ class FOEPPipeline:
             organization=config.case_defaults.get("organization", "Unknown Org"),
         )
         self.all_evidence: List[Evidence] = []
-        self.threat_detections: Dict[str, Any] = {}  # Store threat analysis results
+        self.threat_detections: Dict[str, Any] = {}
 
     def _apply_threat_detection_to_evidence(self, evidence_list: List[Evidence]) -> List[Evidence]:
         """
@@ -76,7 +74,6 @@ class FOEPPipeline:
                 enriched = enrich_evidence_with_threat_intel(evidence)
                 enriched_evidence.append(enriched)
                 
-                # Log if threat detected
                 if enriched.metadata and 'threat_intel' in enriched.metadata:
                     threat_info = enriched.metadata['threat_intel']
                     logger.warning(
@@ -114,7 +111,6 @@ class FOEPPipeline:
         evidence = []
         input_sources = []
 
-        # Disk images
         if disk_images:
             for img_path in disk_images:
                 logger.info(f"Ingesting disk image: {img_path}")
@@ -124,7 +120,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to ingest disk image {img_path}: {e}")
 
-        # Memory dumps
         if memory_dumps:
             for mem_path in memory_dumps:
                 logger.info(f"Ingesting memory dump: {mem_path}")
@@ -134,7 +129,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to ingest memory dump {mem_path}: {e}")
 
-        # Log files
         if log_files:
             for log_path in log_files:
                 logger.info(f"Ingesting log file: {log_path}")
@@ -144,7 +138,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to ingest log file {log_path}: {e}")
 
-        # Log directories
         if log_directories:
             for log_dir in log_directories:
                 logger.info(f"Ingesting log directory: {log_dir}")
@@ -154,7 +147,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to ingest log directory {log_dir}: {e}")
 
-        # Apply threat detection to forensic evidence
         logger.info(f"Analyzing {len(evidence)} forensic artifacts for threats...")
         evidence = self._apply_threat_detection_to_evidence(evidence)
 
@@ -185,7 +177,6 @@ class FOEPPipeline:
         """
         evidence = []
 
-        # Social media
         if social_queries:
             for query in social_queries:
                 platform = query.get("platform", "").lower()
@@ -202,7 +193,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to collect {platform} OSINT: {e}")
 
-        # Breach data
         if breach_queries:
             for query in breach_queries:
                 q = query.get("query", "")
@@ -217,7 +207,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to collect breach  {e}")
 
-        # Code repositories
         if code_queries:
             for query in code_queries:
                 logger.info(f"Searching code repos for: {query}")
@@ -228,7 +217,6 @@ class FOEPPipeline:
                 except Exception as e:
                     logger.error(f"Failed to collect code repo  {e}")
 
-        # Apply threat detection to OSINT evidence
         logger.info(f"Analyzing {len(evidence)} OSINT items for threats...")
         evidence = self._apply_threat_detection_to_evidence(evidence)
 
@@ -249,10 +237,8 @@ class FOEPPipeline:
         
         logger.info("Starting threat analysis phase...")
         
-        # Create comprehensive threat summary
         threat_summary = create_threat_summary(self.all_evidence)
         
-        # Extract high-priority threats
         malicious_evidence = [
             ev for ev in self.all_evidence
             if ev.metadata and 'threat_intel' in ev.metadata
@@ -284,7 +270,6 @@ class FOEPPipeline:
 
         logger.info("Starting correlation and scoring pipeline...")
 
-        # Step 1: Extract identifiers from all evidence
         logger.info("Extracting identifiers from evidence...")
         extracted_evidence = []
         for ev in self.all_evidence:
@@ -295,12 +280,10 @@ class FOEPPipeline:
         all_with_extracted = self.all_evidence + extracted_evidence
         logger.info(f"Extracted {len(extracted_evidence)} additional entities")
 
-        # Step 2: Link related entities
         logger.info("Linking related entities...")
         linked_evidence = link_entities(all_with_extracted)
         logger.info(f"Created linkage groups for {len(linked_evidence)} evidence items")
 
-        # Step 3: Score evidence credibility
         logger.info("Scoring evidence credibility...")
         scorer = CredibilityScorer(
             max_corroboration_bonus=self.config.credibility.max_corroboration_bonus,
@@ -312,7 +295,6 @@ class FOEPPipeline:
         scored_evidence = scorer.score_evidence_batch(linked_evidence)
         logger.info("Credibility scoring complete")
 
-        # Step 4: Persist to graph database
         logger.info("Persisting to graph database...")
         try:
             with GraphDatabase(
@@ -321,13 +303,10 @@ class FOEPPipeline:
                 password=self.config.neo4j.password.get_secret_value(),
                 database=self.config.neo4j.database,
             ) as gdb:
-                # Ingest evidence
                 gdb.ingest_evidence_batch(scored_evidence)
-                # Create linkage relationships
                 gdb.create_linkage_relationships(scored_evidence)
         except Exception as e:
             logger.error(f"Failed to persist to Neo4j: {e}")
-            # Continue without graph persistence (reporting still works)
 
         self.all_evidence = scored_evidence
         return scored_evidence
@@ -352,7 +331,6 @@ class FOEPPipeline:
         if not self.all_evidence:
             raise ValueError("No evidence to report on")
 
-        # Prepare case info
         default_info = {
             "title": f"FOEP Investigation Report - {self.case_id}",
             "description": self.config.case_defaults.get(
@@ -364,7 +342,6 @@ class FOEPPipeline:
         if case_info:
             default_info.update(case_info)
 
-        # Create redactor
         redactor = Redactor(
             redact_emails=self.config.redaction.redact_emails,
             redact_ips=self.config.redaction.redact_ips,
@@ -375,13 +352,11 @@ class FOEPPipeline:
             blocklist_domains=self.config.redaction.blocklist_domains,
         )
 
-        # Add chain of custody to evidence
         evidence_with_custody = self.custody.add_custody_to_evidence(
             self.all_evidence,
-            input_sources=[],  # Input sources should be passed during ingestion
+            input_sources=[],
         )
 
-        # Generate report
         generator = ReportGenerator(
             redactor=redactor,
             neo4j_uri=self.config.neo4j.uri,
@@ -396,7 +371,6 @@ class FOEPPipeline:
             format=format,
         )
 
-        # Generate standalone custody log
         custody_log = self.custody.generate_custody_log(
             evidence_with_custody, Path(output_dir) / f"custody_{self.case_id}.json"
         )
@@ -429,7 +403,6 @@ class FOEPPipeline:
         start_time = time.time()
         logger.info(f"Starting FOEP full pipeline for case: {self.case_id}")
 
-        # Ingest forensic data (with threat detection)
         self.run_forensic_ingestion(
             disk_images=disk_images,
             memory_dumps=memory_dumps,
@@ -437,20 +410,16 @@ class FOEPPipeline:
             log_directories=log_directories,
         )
 
-        # Collect OSINT (with threat detection)
         self.run_osint_collection(
             social_queries=social_queries,
             breach_queries=breach_queries,
             code_queries=code_queries,
         )
 
-        # Perform threat analysis
         self.run_threat_analysis()
 
-        # Correlate and score
         self.run_correlation_and_scoring()
 
-        # Generate report
         report_path = self.generate_report(
             output_dir=output_dir,
             format=report_format,

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# scripts/foep_correlate.py
 
 import argparse
 import json
@@ -8,12 +7,10 @@ import sys
 from pathlib import Path
 from typing import List, Dict, Any
 
-# Proper package imports (works when installed on Kali/any system)
 from foep.core.config import load_config
 from foep.core.pipeline import FOEPPipeline
 from foep.normalize.schema import Evidence
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
@@ -103,14 +100,12 @@ Examples:
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
-    # Load configuration
     try:
         config = load_config(args.config)
     except Exception as e:
         logger.error(f"Failed to load configuration: {e}")
         sys.exit(1)
 
-    # Load evidence
     input_path = Path(args.input).resolve()
     if not input_path.exists():
         logger.error(f"Input file not found: {input_path}")
@@ -121,18 +116,15 @@ Examples:
         logger.error("No valid evidence items found in input")
         sys.exit(1)
 
-    # Initialize pipeline (without re-ingesting)
     pipeline = FOEPPipeline(
         config=config, case_id=args.case_id, investigator=args.investigator
     )
     pipeline.all_evidence = evidence_list
 
-    # Run correlation and scoring
     logger.info("Starting correlation and scoring...")
     correlated_evidence = pipeline.run_correlation_and_scoring()
     logger.info(f"Correlation complete. Processed {len(correlated_evidence)} items")
 
-    # Output results
     output_path = Path(args.output).resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 

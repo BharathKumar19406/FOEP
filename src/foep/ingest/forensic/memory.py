@@ -1,5 +1,3 @@
-# src/foep/ingest/forensic/memory.py
-
 import hashlib
 import json
 import logging
@@ -19,7 +17,6 @@ try:
     from volatility3.plugins.linux.netfilter import NetFilter
     from volatility3.plugins.linux.sockstat import Sockstat
 except ImportError:
-    # Fallback for older versions
     from volatility3.plugins import windows, linux
 
 from foep.normalize.schema import Evidence, EntityType, ObservationType
@@ -32,14 +29,11 @@ def _setup_volatility_context(
     memory_path: str,
 ) -> tuple[interfaces.context.ContextInterface, str]:
     """Initialize Volatility 3 context and auto-detect OS."""
-    # Register plugins
     framework.require_interface_version(2, 0, 0)
     automagics = automagic.available(contexts.Context())
 
-    # Create context
     context = contexts.Context()
 
-    # Add the memory layer
     layer_name = "memory_layer"
     context.config["automagic.LayerStacker.single_location"] = f"file:{memory_path}"
     context.config["automagic.LayerStacker.stackers"] = [
@@ -49,7 +43,6 @@ def _setup_volatility_context(
         "WindowsIntel64Stacker",
     ]
 
-    # Run automagic to detect OS and build layers
     constructed = None
     for amagic in automagics:
         try:
@@ -63,7 +56,6 @@ def _setup_volatility_context(
     if not constructed:
         raise RuntimeError("Failed to auto-detect OS or construct memory context")
 
-    # Determine OS from available symbol tables
     os_name = "unknown"
     for requirement in constructed.requirements:
         if isinstance(requirement, requirements.SymbolTableRequirement):
@@ -87,7 +79,6 @@ def _run_plugin(
         plugin = plugin_cls(context)
         if hasattr(plugin, "build_configuration"):
             plugin.build_configuration()
-        # Set required config
         plugin.config["primary"] = layer_name
         if hasattr(plugin, "config") and "nt_symbols" in plugin.config:
             plugin.config["nt_symbols"] = symbol_table
@@ -99,7 +90,6 @@ def _run_plugin(
                 row_dict = {}
                 for field in row._fields:
                     val = getattr(row, field)
-                    # Convert non-serializable types
                     if isinstance(val, (bytes, bytearray)):
                         try:
                             row_dict[field] = val.decode("utf-8", errors="replace")
@@ -133,7 +123,6 @@ def _emit_evidence_from_processes(
             "offset": proc.get("Offset") or proc.get("VAD"),
         }
 
-        # Emit process as FILE entity (executable path)
         yield Evidence(
             evidence_id=f"mem_proc::{memory_hash}::{pid}",
             entity_type=EntityType.FILE,
@@ -145,8 +134,6 @@ def _emit_evidence_from_processes(
             sha256_hash=None,
         )
 
-        # Extract potential IPs/ports from cmdline (basic)
-        # Full extraction done later in correlate/extractor.py
         if cmdline:
             yield Evidence(
                 evidence_id=f"mem_cmdline::{memory_hash}::{pid}",
@@ -172,7 +159,7 @@ def _emit_evidence_from_network(
                 f"{conn.get('RemoteAddr', '0.0.0.0')}:{conn.get('RemotePort', 0)}"
             )
             pid = conn.get("PID")
-        else:  # linux
+        else:
             local_addr = f"{conn.get('LocalAddr', '0.0.0.0')}:{conn.get('LPort', 0)}"
             remote_addr = f"{conn.get('RemoteAddr', '0.0.0.0')}:{conn.get('RPort', 0)}"
             pid = conn.get("Pid")
@@ -223,19 +210,16 @@ def ingest_memory_dump(
 
     logger.info(f"Ingesting memory dump: {memory_path}")
 
-    # Compute hash for chain-of-custody
     with open(memory_path, "rb") as f:
         memory_hash = compute_sha256(
             f.read(1024 * 1024)
         )  # First 1MB for speed; full hash in custody.py later
 
-    # Setup Volatility
     context, os_name = _setup_volatility_context(str(memory_path))
     logger.info(f"Detected OS: {os_name}")
 
     evidence_count = 0
 
-    # --- Processes ---
     if os_name == "windows":
         processes = _run_plugin(context, PsList, "memory_layer", "nt_symbols")
     else:
@@ -250,7 +234,6 @@ def ingest_memory_dump(
         yield ev
         evidence_count += 1
 
-    # --- Network connections ---
     if os_name == "windows":
         nets = _run_plugin(
             context, windows.netscan.NetScan, "memory_layer", "nt_symbols"
@@ -259,7 +242,7 @@ def ingest_memory_dump(
         nets = _run_plugin(
             context, linux.netfilter.NetFilter, "memory_layer", "linux_symbols"
         )
-        if not nets:  # fallback
+        if not nets:
             nets = _run_plugin(
                 context, linux.sockstat.Sockstat, "memory_layer", "linux_symbols"
             )
@@ -270,7 +253,6 @@ def ingest_memory_dump(
         yield ev
         evidence_count += 1
 
-    # --- DLLs (Windows only) ---
     if os_name == "windows":
         dlls = _run_plugin(
             context, windows.dlllist.DllList, "memory_layer", "nt_symbols"

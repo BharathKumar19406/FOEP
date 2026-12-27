@@ -1,4 +1,7 @@
 __pycache__/
 .pytest_cache/
 *.pyc
-.egg-info/
+*.egg-info/
+*.log
+dashboard/graph.html
+dashboard/lib/

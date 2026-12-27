@@ -1,5 +1,3 @@
-# src/foep/correlate/linker.py
-
 import logging
 import re
 from typing import List, Dict, Set, Tuple, Generator
@@ -18,7 +16,6 @@ class EntityLinker:
     """
 
     def __init__(self):
-        # Precompile patterns
         self.email_username_pattern = re.compile(r"^([a-zA-Z0-9._-]+)@")
         self.github_url_pattern = re.compile(r"github\.com/([a-zA-Z0-9_-]+)")
         self.domain_pattern = re.compile(r"@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})")
@@ -36,13 +33,10 @@ class EntityLinker:
         if not evidence_list:
             return []
 
-        # Index evidence by entity type and value
         entity_index = self._build_entity_index(evidence_list)
 
-        # Build linkage groups
         linkage_groups = self._build_linkage_groups(entity_index)
 
-        # Enrich evidence with linkage info
         enriched_evidence = []
         for evidence in evidence_list:
             metadata = dict(evidence.metadata)
@@ -51,7 +45,6 @@ class EntityLinker:
                 metadata["linkage_group_id"] = group_id
                 metadata["linked_entities"] = list(linkage_groups[group_id])
 
-            # Create new evidence with enriched metadata
             enriched_evidence.append(
                 Evidence(
                     evidence_id=evidence.evidence_id,
@@ -76,7 +69,6 @@ class EntityLinker:
         )
 
         for ev in evidence_list:
-            # Normalize value for indexing
             norm_value = self._normalize_for_indexing(ev.entity_type, ev.entity_value)
             if norm_value:
                 index[ev.entity_type][norm_value].append(ev)
@@ -106,7 +98,6 @@ class EntityLinker:
         groups: Dict[str, Set[Tuple[EntityType, str]]] = {}
         group_counter = 0
 
-        # Rule 1: Exact matches within same entity type
         for entity_type, values in entity_index.items():
             for norm_value, evidence_items in values.items():
                 if len(evidence_items) > 1:
@@ -114,7 +105,6 @@ class EntityLinker:
                     groups[group_id] = {(entity_type, norm_value)}
                     group_counter += 1
 
-        # Rule 2: Email username ↔ standalone username
         email_index = entity_index.get(EntityType.EMAIL, {})
         username_index = entity_index.get(EntityType.USERNAME, {})
 
@@ -132,7 +122,6 @@ class EntityLinker:
                 }
                 group_counter += 1
 
-        # Rule 3: GitHub URL ↔ username
         for entity_type_dict in entity_index.values():
             for ev_list in entity_type_dict.values():
                 for ev in ev_list:
@@ -148,7 +137,6 @@ class EntityLinker:
                                 group_id = f"group_{group_counter}"
                                 groups[group_id] = {
                                     (EntityType.USERNAME, gh_user),
-                                    # Link to the evidence that contained the URL
                                     (
                                         ev.entity_type,
                                         self._normalize_for_indexing(
@@ -158,7 +146,6 @@ class EntityLinker:
                                 }
                                 group_counter += 1
 
-        # Rule 4: Domain from email ↔ standalone domain
         for email_norm, email_evs in email_index.items():
             domain_match = self.domain_pattern.search(email_norm)
             if domain_match:
@@ -172,7 +159,6 @@ class EntityLinker:
                     }
                     group_counter += 1
 
-        # TODO: Add more rules (e.g., IP + username in same log = session)
 
         return groups
 
@@ -191,7 +177,6 @@ class EntityLinker:
         return ""
 
 
-# --- PUBLIC INTERFACE ---
 def link_entities(evidence_list: List[Evidence]) -> List[Evidence]:
     """
     Public API to link related entities across evidence items.

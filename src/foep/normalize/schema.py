@@ -1,4 +1,3 @@
-# src/foep/normalize/schema.py
 from enum import Enum
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field, field_validator, ConfigDict
@@ -19,7 +18,7 @@ class EntityType(str, Enum):
     BREACH = "breach"
     HASH = "hash"
     URL = "url"
-    AWS_ARN = "aws_arn"  # ← NEW
+    AWS_ARN = "aws_arn"
 
 
 class ObservationType(str, Enum):

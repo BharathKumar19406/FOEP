@@ -1,5 +1,3 @@
-# src/foep/normalize/hash_utils.py
-
 import hashlib
 from typing import Union
 

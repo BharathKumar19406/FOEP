@@ -93,9 +93,7 @@ def collect_wayback_data(
     """
     collector = ArchiveOrgCollector(config)
     
-    # Try as URL first
     yield from collector.check_url(url)
     
-    # Also try as domain
     if "://" not in url:
         yield from collector.check_domain(url)

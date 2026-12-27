@@ -14,7 +14,7 @@ volatility3>=2.0.0
 # Graph database
 neo4j>=5.0.0
 
-# Report generation with proper version compatibility
+# Report generation
 weasyprint>=60.0
 tinycss2>=1.5.0
 

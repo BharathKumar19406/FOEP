@@ -1,33 +1,27 @@
-# src/foep/credibility/sources.py
-
 from typing import Dict
 
-# Source reputation registry: source_name -> credibility_score (0-100)
-# Higher = more trustworthy
 SOURCE_REPUTATION_REGISTRY: Dict[str, int] = {
-    # Forensic sources (internal) - not used here but for completeness
     "disk_image": 100,
     "volatility3": 100,
     "log_parser": 100,
     "plaso": 100,
-    # OSINT sources
-    "github": 90,  # Official API, public data, high reliability
-    "gitlab": 85,  # Public repos, slightly less curated than GitHub
-    "twitter": 70,  # Public posts, but prone to misinformation
-    "linkedin": 60,  # Public profiles only; limited data, ethical constraints
-    "hibp": 85,  # Troy Hunt's curated breach database, verified breaches
-    "dehashed": 80,  # Aggregated breach data, mostly reliable
-    "pastebin": 40,  # Public pastes; high noise, low verification
-    "reddit": 50,  # Public subreddits; mixed reliability
-    "facebook": 30,  # Limited public data; mostly unreliable for OSINT
-    "telegram": 35,  # Public channels only; high noise
-    "shodan": 75,  # Internet-wide scan data; technical accuracy high
-    "censys": 75,  # Similar to Shodan, well-maintained
-    "virustotal": 80,  # Aggregated malware/URL intelligence
-    "urlscan": 70,  # Public website scan results
-    "threatfox": 85,  # Abuse.ch curated IOCs
-    "openphish": 75,  # Verified phishing URLs
-    "entity_extractor": 95,  # Derived from high-confidence sources; minor deduction
+    "github": 90,
+    "gitlab": 85,
+    "twitter": 70,
+    "linkedin": 60,
+    "hibp": 85,
+    "dehashed": 80,
+    "pastebin": 40,
+    "reddit": 50,
+    "facebook": 30,
+    "telegram": 35,
+    "shodan": 75,
+    "censys": 75,
+    "virustotal": 80,
+    "urlscan": 70,
+    "threatfox": 85,
+    "openphish": 75,
+    "entity_extractor": 95,
 }
 
 

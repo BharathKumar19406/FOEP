@@ -1,5 +1,3 @@
-# src/foep/ingest/forensic/disk.py
-
 import hashlib
 import logging
 import os
@@ -27,7 +25,6 @@ def _get_volume_system_path_specs(path_spec):
             path_spec
         )
         if not type_indicators:
-            # Not a storage media image; treat as single volume
             return [path_spec]
 
         volume_system_path_specs = []
@@ -47,7 +44,6 @@ def _get_volume_system_path_specs(path_spec):
                     )
                     volume_system_path_specs.append(sub_path_spec)
             else:
-                # Non-partitioned image (e.g., dd of a filesystem)
                 volume_system_path_specs.append(volume_system_path_spec)
         return volume_system_path_specs
     except Exception as e:
@@ -65,14 +61,12 @@ def _traverse_file_entry(
         full_path = os.path.join(base_path, file_entry.name or "")
         is_directory = file_entry.IsDirectory()
 
-        # Skip special files
         if file_entry.IsDevice() or file_entry.IsSocket() or file_entry.IsLink():
             return
 
         stat_object = file_entry.GetStat()
         size = getattr(stat_object, "size", 0) if stat_object else 0
 
-        # Prepare metadata
         metadata = {
             "file_path": full_path,
             "is_directory": is_directory,
@@ -88,7 +82,6 @@ def _traverse_file_entry(
         if hasattr(stat_object, "ctime"):
             metadata["changed_time"] = stat_object.ctime
 
-        # For directories, emit without content hash
         if is_directory:
             yield Evidence(
                 evidence_id=f"disk_dir::{full_path}",
@@ -97,14 +90,13 @@ def _traverse_file_entry(
                 observation_type=ObservationType.DISK_ARTIFACT,
                 source="disk_image",
                 metadata=metadata,
-                credibility_score=100,  # Internal artefact = high trust
+                credibility_score=100,
                 sha256_hash=None,
             )
         else:
             # Skip excessively large files to avoid memory issues
             if size > max_file_size:
                 logger.info(f"Skipping large file: {full_path} ({size} bytes)")
-                # Emit placeholder without content
                 yield Evidence(
                     evidence_id=f"disk_file::{full_path}",
                     entity_type=EntityType.FILE,
@@ -117,7 +109,6 @@ def _traverse_file_entry(
                 )
                 return
 
-            # Read content and compute hash
             try:
                 file_object = file_entry.GetFileObject()
                 if file_object:
@@ -139,7 +130,6 @@ def _traverse_file_entry(
                         sha256_hash=sha256,
                     )
                 else:
-                    # File exists but no content (e.g., deleted)
                     yield Evidence(
                         evidence_id=f"disk_file::{full_path}",
                         entity_type=EntityType.FILE,
@@ -163,7 +153,6 @@ def _traverse_file_entry(
                     sha256_hash=None,
                 )
 
-        # Recurse into directories
         if is_directory:
             for sub_entry in file_entry.sub_file_entries:
                 yield from _traverse_file_entry(sub_entry, full_path, max_file_size)
@@ -194,19 +183,15 @@ def ingest_disk_image(
 
     logger.info(f"Ingesting disk image: {image_path}")
 
-    # Step 1: Create OS path spec
     os_path_spec = path_spec_factory.Factory.NewPathSpec(
         definitions.TYPE_INDICATOR_OS, location=str(image_path)
     )
 
-    # Step 2: Detect and resolve storage media type
     try:
         analyzer.Analyzer.GetStorageMediaImageTypeIndicators(os_path_spec)
     except errors.ScannerError:
-        # Not a recognized image; treat as raw filesystem
         pass
 
-    # Step 3: Get top-level path specs (volumes or single FS)
     volume_path_specs = _get_volume_system_path_specs(os_path_spec)
 
     if volume_index is not None:

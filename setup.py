@@ -1,4 +1,3 @@
-# setup.py
 """
 Forensic OSINT-to-Evidence Pipeline (FOEP)
 Complete setup configuration for installation and distribution.
@@ -9,12 +8,10 @@ from setuptools import setup, find_packages, find_namespace_packages
 import os
 import sys
 
-# Read README for long description
 this_directory = os.path.abspath(os.path.dirname(__file__))
 with open(os.path.join(this_directory, "README.md"), encoding="utf-8") as f:
     long_description = f.read()
 
-# Read requirements from requirements.txt
 def read_requirements(filename):
     """Read requirements from file, ignoring comments and empty lines."""
     requirements = []
@@ -23,14 +20,11 @@ def read_requirements(filename):
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#"):
-                    # Handle lines with extras (e.g., pydantic>=2.0)
                     if not line.startswith("-"):
                         requirements.append(line)
     return requirements
 
-# Find all packages in src/ directory
 packages = find_packages(where="src")
-# Add scripts as a package
 packages.append("scripts")
 
 setup(
@@ -44,11 +38,10 @@ setup(
     url="https://github.com/BharathKumar19406/FOEP",
     license="MIT",
     
-    # Properly configured package structure
     packages=packages,
     package_dir={
-        "": "src",          # src/foep, src/foep/*, etc.
-        "scripts": "scripts"  # scripts/ as root level package
+        "": "src",
+        "scripts": "scripts"
     },
     
     python_requires=">=3.10",
@@ -56,7 +49,6 @@ setup(
     extras_require={
         "dev": read_requirements("requirements-dev.txt"),
     },
-    # CLI entry points - THIS FIXES YOUR ERROR
     entry_points={
         "console_scripts": [
             "foep-ingest=scripts.foep_ingest:main",

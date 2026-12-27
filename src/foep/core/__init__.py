@@ -1,5 +1,3 @@
-# src/foep/core/__init__.py
-
 """
 Core orchestration for FOEP.
 Manages configuration and end-to-end pipeline execution.

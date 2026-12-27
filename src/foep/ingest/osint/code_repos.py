@@ -1,5 +1,3 @@
-# src/foep/ingest/osint/code_repos.py
-
 import base64
 import logging
 import re
@@ -17,7 +15,6 @@ from foep.credibility.sources import SOURCE_REPUTATION_REGISTRY
 logger = logging.getLogger(__name__)
 
 
-# Sensitive patterns (extend as needed)
 SENSITIVE_PATTERNS = {
     "api_key": re.compile(r"api[_-]?key[\"'\s]*[=:][\"'\s]*([A-Za-z0-9_\-]{20,})"),
     "password": re.compile(r"password[\"'\s]*[=:][\"'\s]*([^\"'\s]{8,})"),
@@ -52,7 +49,6 @@ class CodeRepoCollector:
         return SOURCE_REPUTATION_REGISTRY.get(source, 70)
 
 
-# --- GITHUB CODE SEARCH ---
 class GitHubCodeCollector(CodeRepoCollector):
     BASE_URL = "https://api.github.com"
 
@@ -75,8 +71,6 @@ class GitHubCodeCollector(CodeRepoCollector):
             "User-Agent": "FOEP-OSINT/1.0",
         }
 
-        # GitHub requires query to include qualifier (e.g., "filename:.env")
-        # We assume caller provides meaningful query
         encoded_query = quote(query)
         url = f"{self.BASE_URL}/search/code?q={encoded_query}&per_page={min(max_results, 100)}"
 
@@ -98,7 +92,6 @@ class GitHubCodeCollector(CodeRepoCollector):
                 file_path = item["path"]
                 html_url = item["html_url"]
 
-                # Fetch file content
                 content_url = item["url"]
                 try:
                     content_resp = self.session.get(
@@ -110,7 +103,6 @@ class GitHubCodeCollector(CodeRepoCollector):
                     if "content" not in content_data:
                         continue
 
-                    # Decode base64 content
                     try:
                         content = base64.b64decode(content_data["content"]).decode(
                             "utf-8", errors="replace"
@@ -118,7 +110,6 @@ class GitHubCodeCollector(CodeRepoCollector):
                     except Exception:
                         continue
 
-                    # Scan for sensitive patterns
                     findings = self._scan_content(content)
                     if not findings:
                         continue
@@ -132,7 +123,7 @@ class GitHubCodeCollector(CodeRepoCollector):
                     }
 
                     for pattern_name, matches in findings.items():
-                        for match in matches[:3]:  # Limit to 3 per pattern
+                        for match in matches[:3]:
                             snippet = self._get_snippet_around_match(content, match)
                             yield Evidence(
                                 evidence_id=f"github_code::{repo_full_name}::{file_path}::{hash(snippet) & 0xFFFFFFFF}",
@@ -149,7 +140,6 @@ class GitHubCodeCollector(CodeRepoCollector):
                                 sha256_hash=None,
                             )
 
-                    # Also emit repository as entity
                     yield Evidence(
                         evidence_id=f"github_repo_leak::{repo_full_name}",
                         entity_type=EntityType.REPO,
@@ -161,7 +151,7 @@ class GitHubCodeCollector(CodeRepoCollector):
                         sha256_hash=None,
                     )
 
-                    time.sleep(0.5)  # Be kind to GitHub API
+                    time.sleep(0.5)
 
                 except Exception as e:
                     logger.debug(f"Error fetching GitHub file content: {e}")
@@ -175,7 +165,6 @@ class GitHubCodeCollector(CodeRepoCollector):
         for name, pattern in SENSITIVE_PATTERNS.items():
             matches = pattern.findall(content)
             if matches:
-                # Clean matches (avoid false positives)
                 cleaned = []
                 for m in matches:
                     if isinstance(m, tuple):
@@ -183,7 +172,7 @@ class GitHubCodeCollector(CodeRepoCollector):
                     if len(m) > 5 and not m.startswith(("http", "www")):
                         cleaned.append(m)
                 if cleaned:
-                    findings[name] = cleaned[:5]  # Max 5 per pattern
+                    findings[name] = cleaned[:5]
         return findings
 
     def _get_snippet_around_match(
@@ -195,11 +184,10 @@ class GitHubCodeCollector(CodeRepoCollector):
                 start = max(0, i - context_lines)
                 end = min(len(lines), i + context_lines + 1)
                 snippet = "\n".join(lines[start:end])
-                return snippet[:500]  # Truncate to 500 chars
+                return snippet[:500]
         return match[:500]
 
 
-# --- GITLAB PUBLIC CODE SEARCH ---
 class GitLabCodeCollector(CodeRepoCollector):
     BASE_URL = "https://gitlab.com/api/v4"
 
@@ -232,7 +220,6 @@ class GitLabCodeCollector(CodeRepoCollector):
                 web_url = project.get("web_url")
 
                 # GitLab API doesn't return file content in search; skip deep scan
-                # Emit as potential lead
                 yield Evidence(
                     evidence_id=f"gitlab_code_lead::{repo_name}::{hash(query) & 0xFFFFFFFF}",
                     entity_type=EntityType.REPO,
@@ -245,7 +232,7 @@ class GitLabCodeCollector(CodeRepoCollector):
                         "description": project.get("description", "")[:200],
                     },
                     credibility_score=credibility
-                    - 10,  # Lower confidence without content scan
+                    - 10,
                     sha256_hash=None,
                 )
 
@@ -253,7 +240,6 @@ class GitLabCodeCollector(CodeRepoCollector):
             logger.error(f"GitLab code search error: {e}")
 
 
-# --- PUBLIC INTERFACE ---
 def collect_code_repo_osint(
     query: str,
     config: Dict[str, Any],

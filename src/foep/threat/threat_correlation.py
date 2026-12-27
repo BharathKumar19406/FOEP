@@ -1,4 +1,3 @@
-# src/foep/threat/threat_correlation.py
 """Neo4j graph correlation for threat incidents."""
 
 import logging
@@ -28,21 +27,17 @@ class ThreatCorrelationEngine:
         """Create an Incident node from threat intelligence."""
         
         if not threat_intel.is_malicious:
-            return None  # Only create incidents for malicious threats
+            return None
         
         related_evidence = related_evidence or []
         
-        # Generate incident ID
         incident_id = self._generate_incident_id(threat_intel, case_id)
         
-        # Determine incident type based on threat indicators
         incident_type = self._classify_incident_type(threat_intel)
         
-        # Collect affected entities
         affected_entities = [threat_intel.evidence_id]
         affected_entities.extend(threat_intel.related_incidents)
         
-        # Build threat actor profile if multiple related incidents
         threat_actors = []
         if len(threat_intel.sources) > 2:
             threat_actors.append(f"THREAT_ACTOR_{incident_id[:8]}")
@@ -58,7 +53,7 @@ class ThreatCorrelationEngine:
             threat_actors=threat_actors,
             evidence_count=len([threat_intel.evidence_id] + related_evidence),
             evidence_ids=[threat_intel.evidence_id] + [e.evidence_id for e in related_evidence],
-            confidence=min(0.5 + (threat_intel.threat_score / 200), 1.0),  # Score-based confidence
+            confidence=min(0.5 + (threat_intel.threat_score / 200), 1.0),
             recommended_actions=threat_intel.recommendations,
         )
     
@@ -75,14 +70,12 @@ class ThreatCorrelationEngine:
             "attack_chains": [],
         }
         
-        # Group by incident type
         type_groups = {}
         for incident in incidents:
             if incident.incident_type not in type_groups:
                 type_groups[incident.incident_type] = []
             type_groups[incident.incident_type].append(incident)
         
-        # Identify patterns
         for incident_type, grouped_incidents in type_groups.items():
             if len(grouped_incidents) > 1:
                 correlation["patterns"].append({
@@ -93,7 +86,6 @@ class ThreatCorrelationEngine:
                 })
                 correlation["correlation_count"] += 1
         
-        # Identify threat actor clusters
         threat_actor_map = {}
         for incident in incidents:
             for actor in incident.threat_actors:
@@ -119,7 +111,6 @@ class ThreatCorrelationEngine:
             return False
         
         try:
-            # Create Incident node
             query = """
                 MERGE (incident:Incident {incident_id: $incident_id})
                 SET incident.case_id = $case_id,
@@ -147,7 +138,6 @@ class ThreatCorrelationEngine:
                 "confidence": incident.confidence,
             })
             
-            # Link to Evidence nodes
             for evidence_id in incident.evidence_ids:
                 link_query = """
                     MATCH (incident:Incident {incident_id: $incident_id})
@@ -163,7 +153,6 @@ class ThreatCorrelationEngine:
                     "timestamp": datetime.utcnow().isoformat(),
                 })
             
-            # Link threat actors
             for actor in incident.threat_actors:
                 actor_query = """
                     MERGE (ta:ThreatActor {name: $actor_name})
@@ -189,7 +178,6 @@ class ThreatCorrelationEngine:
         
         cypher_parts = []
         
-        # Create Incident node
         cypher_parts.append(f"""
         // Create Incident Node
         CREATE (incident:Incident {{
@@ -206,8 +194,7 @@ class ThreatCorrelationEngine:
         }})
         """)
         
-        # Link to Evidence nodes
-        for evidence_id in incident.evidence_ids[:5]:  # Limit to top 5
+        for evidence_id in incident.evidence_ids[:5]:
             cypher_parts.append(f"""
             // Link to Evidence
             MATCH (is_evidence:Evidence {{evidence_id: '{evidence_id}'}})
@@ -215,7 +202,6 @@ class ThreatCorrelationEngine:
             CREATE (is_incident)-[:INVOLVES {{confidence: 0.95}}]->(is_evidence)
             """)
         
-        # Link threat actors
         for actor in incident.threat_actors:
             cypher_parts.append(f"""
             // Create Threat Actor and Link
@@ -224,7 +210,6 @@ class ThreatCorrelationEngine:
             CREATE (ta)-[:PERPETRATED]->(ta_incident)
             """)
         
-        # Create Incident cluster relationships
         if len(incident.affected_entities) > 1:
             for i, entity_id in enumerate(incident.affected_entities[1:]):
                 cypher_parts.append(f"""
@@ -280,4 +265,4 @@ class ThreatCorrelationEngine:
     @staticmethod
     def _escape_cypher_string(text: str) -> str:
         """Escape string for Cypher query."""
-        return text.replace("'", "\\'").replace('"', '\\"')[:200]  # Limit length
+        return text.replace("'", "\\'").replace('"', '\\"')[:200]

@@ -1,5 +1,3 @@
-# tests/integration/test_full_pipeline.py
-
 import json
 import tempfile
 from pathlib import Path
@@ -66,11 +64,9 @@ class TestFullPipeline:
     @patch("foep.correlate.graph_db.GraphDatabase")
     def test_full_pipeline_basic(self, mock_graph_db_class, mock_config, sample_evidence):
         """Test basic full pipeline execution."""
-        # Mock GraphDatabase
         mock_graph_db = MagicMock()
         mock_graph_db_class.return_value.__enter__.return_value = mock_graph_db
         
-        # Initialize pipeline
         pipeline = FOEPPipeline(
             config=mock_config,
             case_id="TEST-001",
@@ -78,23 +74,18 @@ class TestFullPipeline:
         )
         pipeline.all_evidence = sample_evidence
         
-        # Run correlation and scoring
         scored_evidence = pipeline.run_correlation_and_scoring()
         
-        # Verify results
-        assert len(scored_evidence) >= len(sample_evidence)  # May have extracted entities
+        assert len(scored_evidence) >= len(sample_evidence)
         
-        # Check that credibility scores are present
         for evidence in scored_evidence:
             assert 0 <= evidence.credibility_score <= 100
         
-        # Verify graph database calls
         mock_graph_db.ingest_evidence_batch.assert_called()
         mock_graph_db.create_linkage_relationships.assert_called()
         
-        # Check for linkage metadata
         linked_evidence = [ev for ev in scored_evidence if "linkage_group_id" in ev.metadata]
-        assert len(linked_evidence) >= 0  # May have correlations
+        assert len(linked_evidence) >= 0
 
     @patch("foep.correlate.graph_db.GraphDatabase")
     def test_pipeline_with_extraction(self, mock_graph_db_class, mock_config):
@@ -102,7 +93,6 @@ class TestFullPipeline:
         mock_graph_db = MagicMock()
         mock_graph_db_class.return_value.__enter__.return_value = mock_graph_db
         
-        # Create evidence with extractable content
         log_evidence = Evidence(
             evidence_id="log_cmd::123",
             entity_type=EntityType.COMMAND_LINE,
@@ -123,10 +113,8 @@ class TestFullPipeline:
         
         scored_evidence = pipeline.run_correlation_and_scoring()
         
-        # Should have original + extracted entities
         assert len(scored_evidence) > 1
         
-        # Check for extracted email and IP
         emails = [ev for ev in scored_evidence if ev.entity_type == EntityType.EMAIL]
         ips = [ev for ev in scored_evidence if ev.entity_type == EntityType.IP]
         
@@ -141,7 +129,6 @@ class TestFullPipeline:
         mock_graph_db = MagicMock()
         mock_graph_db_class.return_value.__enter__.return_value = mock_graph_db
         
-        # Create corroborating evidence
         email1 = Evidence(
             evidence_id="osint_email::1",
             entity_type=EntityType.EMAIL,
@@ -173,12 +160,9 @@ class TestFullPipeline:
         
         scored_evidence = pipeline.run_correlation_and_scoring()
         
-        # Both should have increased credibility due to corroboration
         for evidence in scored_evidence:
             if evidence.entity_value == "user@company.com":
-                # Should have bonus for corroboration
                 assert evidence.credibility_score > evidence.metadata["original_credibility_score"]
-                # Check scoring metadata
                 assert "credibility_adjustments" in evidence.metadata
                 adjustments = evidence.metadata["credibility_adjustments"]
                 assert adjustments["corroboration_bonus"] > 0
@@ -201,21 +185,17 @@ class TestFullPipeline:
         )
         pipeline.all_evidence = sample_evidence
         
-        # Run full pipeline up to reporting
         pipeline.run_correlation_and_scoring()
         
-        # Generate report
         report_path = pipeline.generate_report(
             output_dir="/tmp",
             format="pdf",
             case_info={"title": "Test Report"}
         )
         
-        # Verify report generator was called correctly
         mock_report_generator.generate_report.assert_called_once()
         assert report_path == "/tmp/test_report.pdf"
         
-        # Verify evidence passed to report generator includes custody
         args, kwargs = mock_report_generator.generate_report.call_args
         evidence_list = kwargs["evidence_list"]
         for evidence in evidence_list:
@@ -233,15 +213,12 @@ class TestFullPipeline:
         )
         pipeline.all_evidence = sample_evidence
         
-        # Serialize to JSON
         evidence_dicts = [ev.model_dump() for ev in sample_evidence]
         
-        # Deserialize back to Evidence objects
         deserialized = [
             Evidence(**ev_dict) for ev_dict in evidence_dicts
         ]
         
-        # Verify roundtrip integrity
         for original, restored in zip(sample_evidence, deserialized):
             assert original.evidence_id == restored.evidence_id
             assert original.entity_value == restored.entity_value
@@ -252,7 +229,6 @@ class TestFullPipeline:
     def test_pipeline_error_handling(self, mock_graph_db_class, mock_config):
         """Test pipeline error handling and resilience."""
         mock_graph_db = MagicMock()
-        # Simulate Neo4j failure
         mock_graph_db.ingest_evidence_batch.side_effect = Exception("Neo4j connection failed")
         mock_graph_db_class.return_value.__enter__.return_value = mock_graph_db
         
@@ -274,9 +250,8 @@ class TestFullPipeline:
         )
         pipeline.all_evidence = evidence
         
-        # Should not crash on Neo4j failure - continue to reporting
         scored_evidence = pipeline.run_correlation_and_scoring()
-        assert len(scored_evidence) == 1  # Evidence still processed
+        assert len(scored_evidence) == 1
 
     @patch("foep.correlate.graph_db.GraphDatabase")
     def test_pipeline_with_realistic_scenario(self, mock_graph_db_class, mock_config):
@@ -284,9 +259,7 @@ class TestFullPipeline:
         mock_graph_db = MagicMock()
         mock_graph_db_class.return_value.__enter__.return_value = mock_graph_db
         
-        # Simulate evidence from a real investigation
         evidence = [
-            # Forensic evidence
             Evidence(
                 evidence_id="disk_user::john",
                 entity_type=EntityType.USERNAME,
@@ -305,7 +278,6 @@ class TestFullPipeline:
                 metadata={"pid": 1234, "command_line": "malware.exe --connect 10.0.0.5:4444"},
                 credibility_score=100
             ),
-            # OSINT evidence
             Evidence(
                 evidence_id="github_user::john_hacker",
                 entity_type=EntityType.USERNAME,
@@ -335,15 +307,12 @@ class TestFullPipeline:
         
         scored_evidence = pipeline.run_correlation_and_scoring()
         
-        # Should have extracted entities from command line
         extracted = [ev for ev in scored_evidence if ev.source == "entity_extractor"]
         assert len(extracted) > 0
         
-        # Should have high-credibility items
         high_cred = [ev for ev in scored_evidence if ev.credibility_score >= 80]
         assert len(high_cred) > 0
         
-        # All evidence should have custody metadata after reporting
         pipeline.generate_report("/tmp", "html", {"title": "Real Investigation"})
         reported_evidence = pipeline.all_evidence
         for ev in reported_evidence:
@@ -358,7 +327,6 @@ class TestPipelineCLIIntegration:
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             
-            # Step 1: Create sample evidence (simulating ingestion)
             evidence = [
                 Evidence(
                     evidence_id="test::1",
@@ -370,12 +338,10 @@ class TestPipelineCLIIntegration:
                 )
             ]
             
-            # Save to JSON (like foep_ingest.py would)
             ingest_file = tmp_path / "evidence.json"
             with open(ingest_file, "w") as f:
                 json.dump([ev.model_dump() for ev in evidence], f, indent=2)
             
-            # Step 2: Load and correlate (like foep_correlate.py would)
             pipeline = FOEPPipeline(
                 config=mock_config,
                 case_id="CLI-TEST",
@@ -388,16 +354,13 @@ class TestPipelineCLIIntegration:
             pipeline.all_evidence = loaded_evidence
             correlated_evidence = pipeline.run_correlation_and_scoring()
             
-            # Save correlated evidence
             correlate_file = tmp_path / "correlated.json"
             with open(correlate_file, "w") as f:
                 json.dump([ev.model_dump() for ev in correlated_evidence], f, indent=2)
             
-            # Step 3: Generate report (like foep_report.py would)
             report_dir = tmp_path / "reports"
             pipeline.generate_report(str(report_dir), "html", {"title": "CLI Test Report"})
             
-            # Verify files were created
             assert correlate_file.exists()
             assert (report_dir / "foep_report_CLI-TEST.html").exists()
 

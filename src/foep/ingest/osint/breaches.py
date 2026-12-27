@@ -33,9 +33,8 @@ class BreachCollector:
         return SOURCE_REPUTATION_REGISTRY.get(source, 60)
 
 
-# --- HAVE I BEEN PWNED (HIBP) v3 API ---
 class HIBPBreachCollector(BreachCollector):
-    BASE_URL = "https://haveibeenpwned.com/api/v3"  # No trailing spaces
+    BASE_URL = "https://haveibeenpwned.com/api/v3"
 
     def check_email(self, email: str) -> Generator[Evidence, None, None]:
         if not self.config.get("hibp", {}).get("enabled", False):
@@ -46,21 +45,18 @@ class HIBPBreachCollector(BreachCollector):
         api_key = hibp_config.get("api_key")
         mock_mode = hibp_config.get("mock_mode", False)
 
-        # ✅ Priority 1: Mock mode (for academic/demo)
         if mock_mode:
             logger.info("[MOCK] Using simulated HIBP data for validation")
             yield from self._check_mock_tier(email)
             return
 
-        # ✅ Priority 2: Real API (requires key)
         if not api_key:
             logger.error("HIBP API key missing and mock_mode=false — skipping breach check")
             return
 
-        # ✅ v3 requires BOTH headers (per docs)
         headers = {
             "hibp-api-key": api_key,
-            "User-Agent": "FOEP-OSINT/1.0",  # ✅ Required — missing = 403
+            "User-Agent": "FOEP-OSINT/1.0",
         }
         url = f"{self.BASE_URL}/breachedaccount/{quote(email)}"
 
@@ -81,7 +77,6 @@ class HIBPBreachCollector(BreachCollector):
                 return
             response.raise_for_status()
 
-            # ✅ Returns [{"Name":"Adobe"}, ...]
             breach_names = [b.get("Name", "Unknown") for b in response.json()]
             credibility = self._get_credibility_score("hibp")
 
@@ -104,7 +99,6 @@ class HIBPBreachCollector(BreachCollector):
 
     def _check_mock_tier(self, email: str) -> Generator[Evidence, None, None]:
         """Mock data for academic validation (matches HIBP test emails)."""
-        # ✅ Official HIBP test cases (from docs)
         MOCK_DATA = {
             "account-exists@hibp-integration-tests.com": ["Adobe"],
             "multiple-breaches@hibp-integration-tests.com": ["Adobe", "Gawker", "Stratfor"],
@@ -127,7 +121,6 @@ class HIBPBreachCollector(BreachCollector):
             logger.info(f"[MOCK] No simulated breaches for {email}")
 
 
-# --- PUBLIC INTERFACE ---
 def collect_breach_osint(
     query: str,
     query_type: str,

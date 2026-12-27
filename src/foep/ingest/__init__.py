@@ -1,11 +1,8 @@
-# src/foep/ingest/__init__.py
-
 """
 Top-level ingestion package for FOEP.
 Exposes forensic and OSINT ingestion interfaces.
 """
 
-# Forensic subpackage is imported via its own __init__.py
 from . import forensic
 from .osint.virustotal import VirusTotalCollector
 from .osint.shodan import ShodanCollector
@@ -20,8 +17,6 @@ from .threat_utils import (
     create_threat_summary,
 )
 
-# OSINT subpackage will be added when implemented
-# from . import osint
 
 __all__ = [
     "forensic",
@@ -35,5 +30,4 @@ __all__ = [
     "filter_evidence_by_threat_level",
     "get_high_priority_evidence",
     "create_threat_summary",
-    # "osint",  # Uncomment when osint modules are ready
 ]
