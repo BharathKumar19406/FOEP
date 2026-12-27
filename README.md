@@ -10,29 +10,6 @@ FOEP is a modular digital forensics and OSINT framework that combines a **Direct
 
 ---
 
-## Citation
-
-If you use FOEP in your research or work, please cite the paper:
-
-```bibtex
-@inproceedings{kumar2026foep,
-  title     = {FOEP: Open-Source Intelligence to Digital Evidence Forensic Pipeline},
-  author    = {Kumar, Bathina Bharath and Subha, K. J.},
-  booktitle = {2026 International Conference on Advanced Computing Technologies (ICACT)},
-  year      = {2026},
-  pages     = {1--5},
-  publisher = {IEEE},
-  doi       = {10.1109/ICACT70625.2026.11748875},
-  note      = {ISBN: 979-8-3195-0552-1}
-}
-```
-
-**Authors:**
-- **Bathina Bharath Kumar** — Department of Networking and Communications, School of Computing, SRM Institute of Science and Technology, Kattankulathur – 603203, Tamil Nadu, India (`bharathkumarbathina06@gmail.com`)
-- **Subha K J\*** *(Corresponding Author)* — Department of Networking and Communications, School of Computing, SRM Institute of Science and Technology, Kattankulathur – 603203, Tamil Nadu, India (`subhak5@srmist.edu.in`)
-
----
-
 ## Research Motivation & Key Contributions
 
 Manual OSINT workflows suffer from schema drift, slow sequential collection, and correlation failures across disparate tools. Existing automated frameworks (*Search-to-Report* and *Script-to-Forensics*) frequently mix unrelated indicators across concurrent investigations, causing **attribute leakage**.
@@ -191,26 +168,7 @@ Observed results against live public infrastructure:
 
 ---
 
-## Paper Evaluation Summary
 
-As reported in the IEEE ICACT 2026 paper across **50 real-world forensic scenarios** (Corporate Threat Intelligence: 15, Social Media Impersonation: 12, Domain Squatting: 10, Breach Response: 8, Malicious Infrastructure: 5):
-
-| Metric | Manual Baseline | FOEP | Improvement |
-|---|---:|---:|---|
-| Average Collection Time | 28.7 min | 4.2 min | 85.4% reduction |
-| Report Generation Time | 45.0 min | 1.8 min | 96.0% reduction |
-| Total Investigation Time | 73.7 min | 6.0 min | 87.0%–98.7% reduction |
-
-| Indicator Category | Detection Rate | Avg. Confidence |
-|---|---:|---:|
-| Emotet C2 IPs | 100% | 95.2 |
-| Malware Hashes | 100% | 97.8 |
-| Exposed Services (Shodan) | 96% | 82.4 |
-| Phishing Domains | 92% | 88.7 |
-
-**Credibility Scoring Validation:** 89% agreement within ±10 points, MAE `6.3` (100-point scale), Pearson `r = 0.91`.
-
----
 
 ## Repository Structure
 
