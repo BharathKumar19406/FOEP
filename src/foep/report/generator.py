@@ -7,7 +7,6 @@ from typing import List, Dict, Any, Optional, Union
 from urllib.parse import quote
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from weasyprint import HTML, CSS
 
 from foep.normalize.schema import Evidence
 from foep.report.redactor import Redactor
@@ -177,6 +176,14 @@ class ReportGenerator:
 
     def _render_pdf(self, context: Dict[str, Any], output_path: Path) -> str:
         """Render PDF report using WeasyPrint."""
+        try:
+            from weasyprint import HTML, CSS
+        except (ImportError, OSError) as e:
+            raise RuntimeError(
+                f"PDF generation requires WeasyPrint system libraries ({e}). "
+                "Use format='html' or install GTK/Pango for PDF output."
+            ) from e
+
         template = self.env.get_template("report.html")
         html_content = template.render(**context)
 

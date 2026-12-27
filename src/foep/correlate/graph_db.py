@@ -79,8 +79,12 @@ class GraphDatabase:
                 items.append((new_key, v))
         return dict(items)
 
-    def _evidence_to_node_props(self, evidence: Evidence) -> Dict[str, Any]:
+    def _evidence_to_node_props(
+        self, evidence: Evidence, case_id: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Convert Evidence object to Neo4j node properties (flattened for compatibility)."""
+        effective_case_id = case_id or evidence.metadata.get("case_id") or "DEFAULT_CASE"
+        mask_info = evidence.metadata.get("regional_mask", {}) if evidence.metadata else {}
         props = {
             "evidence_id": evidence.evidence_id,
             "entity_type": evidence.entity_type.value,
@@ -89,12 +93,22 @@ class GraphDatabase:
             "source": evidence.source,
             "credibility_score": evidence.credibility_score,
             "sha256_hash": evidence.sha256_hash,
+            "case_id": effective_case_id,
+            "effective_weight": float(
+                mask_info.get("effective_weight", evidence.credibility_score / 100.0)
+            ),
+            "mask_status": mask_info.get("mask_status", "active"),
             "created_at": self._get_timestamp(),
         }
 
         if evidence.metadata:
             flattened_meta = self._flatten_dict(evidence.metadata)
             props.update(flattened_meta)
+            props["case_id"] = effective_case_id
+            props["effective_weight"] = float(
+                mask_info.get("effective_weight", evidence.credibility_score / 100.0)
+            )
+            props["mask_status"] = mask_info.get("mask_status", "active")
 
         return props
 
@@ -104,21 +118,55 @@ class GraphDatabase:
 
         return datetime.utcnow().isoformat() + "Z"
 
+    @staticmethod
+    def _compute_edge_weight(ev1: Evidence, ev2: Evidence, corroboration_count: int) -> Dict[str, Any]:
+        """Compute normalized edge weight (0.0-1.0) between two linked Evidence nodes."""
+        mean_cred = (ev1.credibility_score + ev2.credibility_score) / 200.0
+        adj1 = (ev1.metadata or {}).get("credibility_adjustments", {})
+        adj2 = (ev2.metadata or {}).get("credibility_adjustments", {})
+        threat_boost = max(
+            int(adj1.get("threat_boost", 0) or 0),
+            int(adj2.get("threat_boost", 0) or 0),
+        )
+        corrob_bonus = min(0.2, max(0, corroboration_count - 1) * 0.05)
+        boost_bonus = min(0.2, threat_boost / 100.0)
+
+        m1 = (ev1.metadata or {}).get("regional_mask", {})
+        m2 = (ev2.metadata or {}).get("regional_mask", {})
+        raw_weight = min(1.0, mean_cred + corrob_bonus + boost_bonus)
+        if m1.get("mask_status") == "masked" or m2.get("mask_status") == "masked":
+            mask_status = "masked"
+            effective_weight = 0.0
+        elif m1.get("mask_status") == "faded" or m2.get("mask_status") == "faded":
+            mask_status = "faded"
+            factor = min(
+                float(m1.get("effective_weight", mean_cred)),
+                float(m2.get("effective_weight", mean_cred)),
+            )
+            effective_weight = round(max(0.0, min(1.0, factor)), 4)
+        else:
+            mask_status = "active"
+            effective_weight = round(raw_weight, 4)
+
+        return {
+            "weight": round(raw_weight, 4),
+            "effective_weight": effective_weight,
+            "mask_status": mask_status,
+            "corroboration_count": corroboration_count,
+            "threat_boost": threat_boost,
+        }
+
     def ingest_evidence_batch(
-        self, evidence_list: List[Evidence], batch_size: int = 1000
+        self,
+        evidence_list: List[Evidence],
+        batch_size: int = 1000,
+        case_id: Optional[str] = None,
     ) -> int:
         """
         Ingest a batch of Evidence objects into Neo4j.
 
         Uses MERGE to avoid duplicates based on evidence_id.
         Creates indexes for performance.
-
-        Args:
-            evidence_list: List of Evidence objects
-            batch_size: Number of records per transaction
-
-        Returns:
-            Number of evidence items ingested.
         """
         if not evidence_list:
             return 0
@@ -131,7 +179,7 @@ class GraphDatabase:
             batch = evidence_list[i : i + batch_size]
             try:
                 with self._driver.session(database=self.database) as session:
-                    count = session.execute_write(self._ingest_batch_tx, batch)
+                    count = session.execute_write(self._ingest_batch_tx, batch, case_id)
                     total_ingested += count
                     logger.debug(f"Ingested batch of {count} evidence items")
             except Exception as e:
@@ -159,42 +207,45 @@ class GraphDatabase:
                 "CREATE INDEX evidence_credibility IF NOT EXISTS "
                 "FOR (e:Evidence) ON (e.credibility_score)"
             )
+            session.run(
+                "CREATE INDEX evidence_case_id IF NOT EXISTS "
+                "FOR (e:Evidence) ON (e.case_id)"
+            )
+            session.run(
+                "CREATE INDEX evidence_mask_status IF NOT EXISTS "
+                "FOR (e:Evidence) ON (e.mask_status)"
+            )
 
-    def _ingest_batch_tx(self, tx: Transaction, evidence_batch: List[Evidence]) -> int:
+    def _ingest_batch_tx(
+        self,
+        tx: Transaction,
+        evidence_batch: List[Evidence],
+        case_id: Optional[str] = None,
+    ) -> int:
         """Transaction function to ingest a batch of evidence."""
         query = """
         UNWIND $evidence_list AS ev
         MERGE (e:Evidence {evidence_id: ev.evidence_id})
-        ON CREATE SET 
-            e.entity_type = ev.entity_type,
-            e.entity_value = ev.entity_value,
-            e.observation_type = ev.observation_type,
-            e.source = ev.source,
-            e.credibility_score = ev.credibility_score,
-            e.sha256_hash = ev.sha256_hash,
-            e.metadata = ev.metadata,
-            e.created_at = ev.created_at
+        ON CREATE SET
+            e += ev
         ON MATCH SET
-            e.metadata = ev.metadata,  // Update metadata if changed
-            e.credibility_score = ev.credibility_score
+            e += ev
         RETURN count(e) AS count
         """
         params = {
-            "evidence_list": [self._evidence_to_node_props(ev) for ev in evidence_batch]
+            "evidence_list": [
+                self._evidence_to_node_props(ev, case_id=case_id) for ev in evidence_batch
+            ]
         }
         result = tx.run(query, params)
         record = result.single()
         return record["count"] if record else 0
 
-    def create_linkage_relationships(self, evidence_list: List[Evidence]) -> int:
+    def create_linkage_relationships(
+        self, evidence_list: List[Evidence], case_id: Optional[str] = None
+    ) -> int:
         """
-        Create :LINKED_TO relationships between evidence in the same linkage group.
-
-        Args:
-            evidence_list: List of Evidence objects (must have linkage metadata)
-
-        Returns:
-            Number of relationships created.
+        Create weighted :LINKED_TO relationships between evidence in the same linkage group.
         """
         if not evidence_list:
             return 0
@@ -206,9 +257,7 @@ class GraphDatabase:
         for ev in evidence_list:
             group_id = ev.metadata.get("linkage_group_id")
             if group_id:
-                if group_id not in groups:
-                    groups[group_id] = []
-                groups[group_id].append(ev)
+                groups.setdefault(group_id, []).append(ev)
 
         for group_id, group_evidence in groups.items():
             if len(group_evidence) < 2:
@@ -217,7 +266,7 @@ class GraphDatabase:
             try:
                 with self._driver.session(database=self.database) as session:
                     count = session.execute_write(
-                        self._create_linkage_tx, group_id, group_evidence
+                        self._create_linkage_tx, group_id, group_evidence, case_id
                     )
                     total_created += count
             except Exception as e:
@@ -227,26 +276,151 @@ class GraphDatabase:
         return total_created
 
     def _create_linkage_tx(
-        self, tx: Transaction, group_id: str, evidence_list: List[Evidence]
+        self,
+        tx: Transaction,
+        group_id: str,
+        evidence_list: List[Evidence],
+        case_id: Optional[str] = None,
     ) -> int:
-        """Transaction to create all pairwise :LINKED_TO relationships in a group."""
-        evidence_ids = [ev.evidence_id for ev in evidence_list]
-        if len(evidence_ids) < 2:
+        """Transaction to create weighted pairwise :LINKED_TO relationships in a group."""
+        if len(evidence_list) < 2:
             return 0
 
+        unique_sources = len({ev.source for ev in evidence_list})
+        pairs = []
+        sorted_evs = sorted(evidence_list, key=lambda e: e.evidence_id)
+        for i in range(len(sorted_evs)):
+            for j in range(i + 1, len(sorted_evs)):
+                ev1, ev2 = sorted_evs[i], sorted_evs[j]
+                weights = self._compute_edge_weight(ev1, ev2, unique_sources)
+                pair_case = (
+                    case_id
+                    or ev1.metadata.get("case_id")
+                    or ev2.metadata.get("case_id")
+                    or "DEFAULT_CASE"
+                )
+                pairs.append(
+                    {
+                        "id1": ev1.evidence_id,
+                        "id2": ev2.evidence_id,
+                        "group_id": group_id,
+                        "case_id": pair_case,
+                        **weights,
+                    }
+                )
+
         query = """
-        UNWIND $evidence_ids AS id1
-        UNWIND $evidence_ids AS id2
-        WITH id1, id2 WHERE id1 < id2
-        MATCH (e1:Evidence {evidence_id: id1})
-        MATCH (e2:Evidence {evidence_id: id2})
-        MERGE (e1)-[r:LINKED_TO {group_id: $group_id}]->(e2)
+        UNWIND $pairs AS p
+        MATCH (e1:Evidence {evidence_id: p.id1})
+        MATCH (e2:Evidence {evidence_id: p.id2})
+        MERGE (e1)-[r:LINKED_TO {group_id: p.group_id}]->(e2)
+        SET r.case_id = p.case_id,
+            r.weight = p.weight,
+            r.effective_weight = p.effective_weight,
+            r.mask_status = p.mask_status,
+            r.corroboration_count = p.corroboration_count,
+            r.threat_boost = p.threat_boost
         RETURN count(r) AS count
         """
-        params = {"evidence_ids": evidence_ids, "group_id": group_id}
-        result = tx.run(query, params)
+        result = tx.run(query, {"pairs": pairs})
         record = result.single()
         return record["count"] if record else 0
+
+    def apply_regional_threat_masking(
+        self,
+        case_id: str,
+        confidence_threshold: int = 50,
+        fade_factor: float = 0.25,
+        mask_cutoff: float = 0.1,
+    ) -> Dict[str, int]:
+        """
+        Apply Regional Threat Masking directly in Neo4j for a target case.
+
+        Cross-case nodes and edges are masked (effective_weight = 0.0).
+        In-case nodes and edges below confidence_threshold are faded.
+        """
+        self._ensure_connection()
+        with self._driver.session(database=self.database) as session:
+            node_res = session.run(
+                """
+                MATCH (e:Evidence)
+                SET e.mask_status = CASE
+                        WHEN e.case_id IS NOT NULL AND e.case_id <> $case_id THEN 'masked'
+                        WHEN coalesce(e.credibility_score, 0) < $threshold THEN
+                            CASE WHEN (coalesce(e.credibility_score, 0) / 100.0) * $fade < $cutoff
+                                 THEN 'masked' ELSE 'faded' END
+                        ELSE 'active'
+                    END,
+                    e.effective_weight = CASE
+                        WHEN e.case_id IS NOT NULL AND e.case_id <> $case_id THEN 0.0
+                        WHEN coalesce(e.credibility_score, 0) < $threshold
+                            THEN (coalesce(e.credibility_score, 0) / 100.0) * $fade
+                        ELSE coalesce(e.credibility_score, 0) / 100.0
+                    END
+                RETURN count(e) AS nodes_updated
+                """,
+                case_id=case_id,
+                threshold=confidence_threshold,
+                fade=fade_factor,
+                cutoff=mask_cutoff,
+            ).single()
+
+            edge_res = session.run(
+                """
+                MATCH (a:Evidence)-[r:LINKED_TO]->(b:Evidence)
+                SET r.mask_status = CASE
+                        WHEN a.mask_status = 'masked' OR b.mask_status = 'masked' THEN 'masked'
+                        WHEN a.mask_status = 'faded' OR b.mask_status = 'faded' THEN 'faded'
+                        ELSE 'active'
+                    END,
+                    r.effective_weight = CASE
+                        WHEN a.mask_status = 'masked' OR b.mask_status = 'masked' THEN 0.0
+                        WHEN a.mask_status = 'faded' OR b.mask_status = 'faded'
+                            THEN coalesce(r.weight, 0.0) * $fade
+                        ELSE coalesce(r.weight, 0.0)
+                    END
+                RETURN count(r) AS edges_updated
+                """,
+                fade=fade_factor,
+            ).single()
+
+        return {
+            "nodes_updated": node_res["nodes_updated"] if node_res else 0,
+            "edges_updated": edge_res["edges_updated"] if edge_res else 0,
+        }
+
+    def query_weighted_subgraph(
+        self,
+        case_id: Optional[str] = None,
+        min_weight: float = 0.0,
+        include_masked: bool = False,
+    ) -> List[Dict]:
+        """Query weighted evidence relationships scoped by case and mask status."""
+        query = """
+        MATCH (a:Evidence)-[r:LINKED_TO]->(b:Evidence)
+        WHERE ($case_id IS NULL OR r.case_id = $case_id)
+          AND coalesce(r.effective_weight, r.weight, 0.0) >= $min_weight
+          AND ($include_masked = true OR coalesce(r.mask_status, 'active') <> 'masked')
+        RETURN a.evidence_id AS source_id,
+               a.entity_value AS source_value,
+               b.evidence_id AS target_id,
+               b.entity_value AS target_value,
+               r.weight AS weight,
+               r.effective_weight AS effective_weight,
+               r.mask_status AS mask_status,
+               r.corroboration_count AS corroboration_count,
+               r.threat_boost AS threat_boost,
+               r.case_id AS case_id
+        ORDER BY effective_weight DESC
+        """
+        return self.run_correlation_query(
+            query,
+            {
+                "case_id": case_id,
+                "min_weight": min_weight,
+                "include_masked": include_masked,
+            },
+        )
 
     def run_correlation_query(
         self, cypher_query: str, params: Optional[Dict] = None

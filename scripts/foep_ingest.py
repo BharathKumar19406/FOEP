@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import List, Dict, Any
 
 from foep.core.config import load_config
+from foep.core.director import AgentTask
 from foep.core.pipeline import FOEPPipeline
 from foep.normalize.schema import Evidence
 
@@ -129,6 +130,12 @@ Examples:
         "--investigator", default="unknown", help="Investigator name"
     )
     parser.add_argument(
+        "--max-concurrency",
+        type=int,
+        default=8,
+        help="Max concurrent OSINT collector agents (default: 8)",
+    )
+    parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable verbose logging"
     )
 
@@ -172,7 +179,10 @@ Examples:
         sys.exit(1)
 
     pipeline = FOEPPipeline(
-        config=config, case_id=args.case_id, investigator=args.investigator
+        config=config,
+        case_id=args.case_id,
+        investigator=args.investigator,
+        max_concurrency=args.max_concurrency,
     )
 
     all_evidence = []
@@ -189,122 +199,236 @@ Examples:
         logger.info(f"Collected {len(forensic_evidence)} forensic artefacts")
 
     if has_osint:
-        logger.info("Starting OSINT collection...")
+        logger.info("Starting concurrent Director-Agent OSINT collection...")
         social_queries = parse_social_queries(args.social) if args.social else None
         breach_queries = parse_breach_queries(args.breach) if args.breach else None
         code_queries = args.code if args.code else None
-
-        osint_evidence = pipeline.run_osint_collection(
-            social_queries=social_queries,
-            breach_queries=breach_queries,
-            code_queries=code_queries,
-        )
+        config_dict = config.model_dump()
+        extra_tasks: List[AgentTask] = []
 
         if args.domain:
             from foep.ingest.osint.domains import DomainCollector
             domain_collector = DomainCollector(config)
             for domain in args.domain:
-                logger.info(f"Collecting domain OSINT for: {domain}")
-                osint_evidence.extend(domain_collector.check_domain(domain))
+                extra_tasks.append(
+                    AgentTask(
+                        source="domain",
+                        label=f"domain:{domain}",
+                        handler=domain_collector.check_domain,
+                        args=(domain,),
+                    )
+                )
 
         if args.vt_hash:
             from foep.ingest.osint.virustotal import collect_vt_hash
             for h in args.vt_hash:
-                osint_evidence.extend(collect_vt_hash(h, config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="virustotal",
+                        label=f"virustotal:{h}",
+                        handler=collect_vt_hash,
+                        args=(h, config_dict),
+                    )
+                )
 
         if args.twitter:
             from foep.ingest.osint.social import TwitterCollector
             twitter_collector = TwitterCollector(config)
             for username in args.twitter:
-                logger.info(f"Collecting Twitter OSINT for: {username}")
-                osint_evidence.extend(twitter_collector.collect_user(username))
-                osint_evidence.extend(twitter_collector.collect_tweets(username, max_tweets=10))
+                extra_tasks.append(
+                    AgentTask(
+                        source="twitter",
+                        label=f"twitter_user:{username}",
+                        handler=twitter_collector.collect_user,
+                        args=(username,),
+                    )
+                )
+                extra_tasks.append(
+                    AgentTask(
+                        source="twitter",
+                        label=f"twitter_tweets:{username}",
+                        handler=twitter_collector.collect_tweets,
+                        args=(username,),
+                        kwargs={"max_tweets": 10},
+                    )
+                )
 
         if args.linkedin:
             from foep.ingest.osint.social import LinkedInCollector
             linkedin_collector = LinkedInCollector(config)
             for profile in args.linkedin:
-                logger.info(f"Collecting LinkedIn OSINT for: {profile}")
-                osint_evidence.extend(linkedin_collector.collect_profile(profile))
+                extra_tasks.append(
+                    AgentTask(
+                        source="linkedin",
+                        label=f"linkedin:{profile}",
+                        handler=linkedin_collector.collect_profile,
+                        args=(profile,),
+                    )
+                )
 
         if args.otx_ip:
             from foep.ingest.osint.otx import collect_otx_intelligence
             for ip in args.otx_ip:
-                logger.info(f"Checking OTX for IP: {ip}")
-                osint_evidence.extend(collect_otx_intelligence(ip, 'ip', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="otx",
+                        label=f"otx_ip:{ip}",
+                        handler=collect_otx_intelligence,
+                        args=(ip, "ip", config_dict),
+                    )
+                )
 
         if args.otx_domain:
             from foep.ingest.osint.otx import collect_otx_intelligence
             for domain in args.otx_domain:
-                logger.info(f"Checking OTX for domain: {domain}")
-                osint_evidence.extend(collect_otx_intelligence(domain, 'domain', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="otx",
+                        label=f"otx_domain:{domain}",
+                        handler=collect_otx_intelligence,
+                        args=(domain, "domain", config_dict),
+                    )
+                )
 
         if args.otx_hash:
             from foep.ingest.osint.otx import collect_otx_intelligence
             for hash_val in args.otx_hash:
-                logger.info(f"Checking OTX for hash: {hash_val}")
-                osint_evidence.extend(collect_otx_intelligence(hash_val, 'hash', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="otx",
+                        label=f"otx_hash:{hash_val}",
+                        handler=collect_otx_intelligence,
+                        args=(hash_val, "hash", config_dict),
+                    )
+                )
 
         if args.abuseipdb:
             from foep.ingest.osint.abuseipdb import collect_abuseipdb_intelligence
             for ip in args.abuseipdb:
-                logger.info(f"Checking AbuseIPDB for: {ip}")
-                osint_evidence.extend(collect_abuseipdb_intelligence(ip, config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="abuseipdb",
+                        label=f"abuseipdb:{ip}",
+                        handler=collect_abuseipdb_intelligence,
+                        args=(ip, config_dict),
+                    )
+                )
 
         if args.shodan_ip:
             from foep.ingest.osint.shodan import ShodanCollector
-            shodan_collector = ShodanCollector(config.model_dump())
+            shodan_collector = ShodanCollector(config_dict)
             for ip in args.shodan_ip:
-                logger.info(f"Checking Shodan for IP: {ip}")
-                osint_evidence.extend(shodan_collector.check_ip(ip))
+                extra_tasks.append(
+                    AgentTask(
+                        source="shodan",
+                        label=f"shodan:{ip}",
+                        handler=shodan_collector.check_ip,
+                        args=(ip,),
+                    )
+                )
 
         if args.censys_ip:
             from foep.ingest.osint.censys import collect_censys_data
             for ip in args.censys_ip:
-                logger.info(f"Checking Censys for IP: {ip}")
-                osint_evidence.extend(collect_censys_data(ip, 'ip', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="censys",
+                        label=f"censys_ip:{ip}",
+                        handler=collect_censys_data,
+                        args=(ip, "ip", config_dict),
+                    )
+                )
 
         if args.censys_cert:
             from foep.ingest.osint.censys import collect_censys_data
             for cert in args.censys_cert:
-                logger.info(f"Checking Censys for certificate: {cert}")
-                osint_evidence.extend(collect_censys_data(cert, 'certificate', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="censys",
+                        label=f"censys_cert:{cert}",
+                        handler=collect_censys_data,
+                        args=(cert, "certificate", config_dict),
+                    )
+                )
 
         if args.urlscan_url:
             from foep.ingest.osint.urlscan import collect_urlscan_data
             for url in args.urlscan_url:
-                logger.info(f"Scanning URL with URLScan: {url}")
-                osint_evidence.extend(collect_urlscan_data(url, 'url', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="urlscan",
+                        label=f"urlscan_url:{url}",
+                        handler=collect_urlscan_data,
+                        args=(url, "url", config_dict),
+                    )
+                )
 
         if args.urlscan_domain:
             from foep.ingest.osint.urlscan import collect_urlscan_data
             for domain in args.urlscan_domain:
-                logger.info(f"Scanning domain with URLScan: {domain}")
-                osint_evidence.extend(collect_urlscan_data(domain, 'domain', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="urlscan",
+                        label=f"urlscan_domain:{domain}",
+                        handler=collect_urlscan_data,
+                        args=(domain, "domain", config_dict),
+                    )
+                )
 
         if args.dumpstar_email:
             from foep.ingest.osint.dumpstar import collect_dumpstar_leaks
             for email in args.dumpstar_email:
-                logger.info(f"Searching DumpStar for email: {email}")
-                osint_evidence.extend(collect_dumpstar_leaks(email, 'email', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="dumpstar",
+                        label=f"dumpstar_email:{email}",
+                        handler=collect_dumpstar_leaks,
+                        args=(email, "email", config_dict),
+                    )
+                )
 
         if args.dumpstar_username:
             from foep.ingest.osint.dumpstar import collect_dumpstar_leaks
             for username in args.dumpstar_username:
-                logger.info(f"Searching DumpStar for username: {username}")
-                osint_evidence.extend(collect_dumpstar_leaks(username, 'username', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="dumpstar",
+                        label=f"dumpstar_username:{username}",
+                        handler=collect_dumpstar_leaks,
+                        args=(username, "username", config_dict),
+                    )
+                )
 
         if args.dumpstar_phone:
             from foep.ingest.osint.dumpstar import collect_dumpstar_leaks
             for phone in args.dumpstar_phone:
-                logger.info(f"Searching DumpStar for phone: {phone}")
-                osint_evidence.extend(collect_dumpstar_leaks(phone, 'phone', config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="dumpstar",
+                        label=f"dumpstar_phone:{phone}",
+                        handler=collect_dumpstar_leaks,
+                        args=(phone, "phone", config_dict),
+                    )
+                )
 
         if args.archive_org:
             from foep.ingest.osint.archiveorg import collect_wayback_data
             for url in args.archive_org:
-                logger.info(f"Checking Archive.org for URL: {url}")
-                osint_evidence.extend(collect_wayback_data(url, config.model_dump()))
+                extra_tasks.append(
+                    AgentTask(
+                        source="archiveorg",
+                        label=f"archiveorg:{url}",
+                        handler=collect_wayback_data,
+                        args=(url, config_dict),
+                    )
+                )
+
+        osint_evidence = pipeline.run_osint_collection(
+            social_queries=social_queries,
+            breach_queries=breach_queries,
+            code_queries=code_queries,
+            extra_tasks=extra_tasks,
+        )
 
         all_evidence.extend(osint_evidence)
         logger.info(f"Collected {len(osint_evidence)} OSINT items")

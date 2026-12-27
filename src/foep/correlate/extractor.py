@@ -40,6 +40,13 @@ class EntityExtractor:
             "local",
             "broadcasthost",
         }
+        self.false_positive_extensions = {
+            "bin", "exe", "dll", "sys", "bat", "cmd", "ps1", "sh", "py", "js",
+            "txt", "log", "json", "xml", "yaml", "yml", "csv", "pdf", "doc",
+            "docx", "xls", "xlsx", "zip", "tar", "gz", "rar", "7z", "png",
+            "jpg", "jpeg", "gif", "svg", "html", "htm", "css", "php", "asp",
+            "jsp", "tmp", "bak", "cfg", "conf", "ini", "env",
+        }
         self.false_positive_ips = {"0.0.0.0", "255.255.255.255", "127.0.0.1", "::1"}
 
     def extract_from_evidence(
@@ -164,6 +171,8 @@ class EntityExtractor:
         labels = domain.split(".")
         if len(labels) < 2:
             return False
+        if labels[-1].lower() in self.false_positive_extensions:
+            return False
         for label in labels:
             if len(label) == 0 or len(label) > 63:
                 return False
@@ -211,13 +220,15 @@ class EntityExtractor:
             "original_observation_type": source_evidence.observation_type.value,
             "original_source": source_evidence.source,
         }
+        if source_evidence.metadata.get("case_id"):
+            metadata["case_id"] = source_evidence.metadata["case_id"]
         if extra_meta:
-            metadata.update(extra_metadata)
+            metadata.update(extra_meta)
 
         credibility = max(source_evidence.credibility_score - 5, 0)
 
         return Evidence(
-            evidence_id=f"extracted::{entity_type.value}::{value}",
+            evidence_id=f"extracted::{entity_type.value}::{value}::{source_evidence.evidence_id}",
             entity_type=entity_type,
             entity_value=value,
             observation_type=source_evidence.observation_type,

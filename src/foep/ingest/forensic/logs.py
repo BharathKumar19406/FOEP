@@ -305,13 +305,18 @@ def ingest_log_file(
                         entry_count += 1
                         continue
 
+                    line_sig = compute_sha256(f"{entry_count}:{stripped}".encode("utf-8"))[:12]
                     yield Evidence(
-                        evidence_id=f"log_raw::{log_hash}::{hash(stripped) & 0xFFFFFFFF}",
+                        evidence_id=f"log_raw::{log_hash[:12]}::L{entry_count + 1}::{line_sig}",
                         entity_type=EntityType.COMMAND_LINE,
                         entity_value=stripped,
                         observation_type=ObservationType.LOG_ARTIFACT,
                         source="log_parser",
-                        metadata={"source_file": str(log_path), "log_type": "raw"},
+                        metadata={
+                            "source_file": str(log_path),
+                            "log_type": "raw",
+                            "line_number": entry_count + 1,
+                        },
                         credibility_score=100,
                         sha256_hash=None,
                     )

@@ -92,6 +92,34 @@ Examples:
         "--investigator", default="unknown", help="Investigator name (default: unknown)"
     )
     parser.add_argument(
+        "--focus",
+        nargs="+",
+        help="Focus entities/IOCs for Regional Threat Masking",
+    )
+    parser.add_argument(
+        "--confidence-threshold",
+        type=int,
+        default=None,
+        help="Confidence threshold below which nodes are faded",
+    )
+    parser.add_argument(
+        "--fade-factor",
+        type=float,
+        default=None,
+        help="Weight attenuation factor (0.0-1.0) for faded/distant evidence",
+    )
+    parser.add_argument(
+        "--max-hops",
+        type=int,
+        default=None,
+        help="Max graph hops from focus entities before fading",
+    )
+    parser.add_argument(
+        "--no-masking",
+        action="store_true",
+        help="Disable Regional Threat Masking",
+    )
+    parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable verbose logging"
     )
 
@@ -116,13 +144,23 @@ Examples:
         logger.error("No valid evidence items found in input")
         sys.exit(1)
 
+    if args.confidence_threshold is not None:
+        config.threat_masking.confidence_threshold = args.confidence_threshold
+    if args.fade_factor is not None:
+        config.threat_masking.fade_factor = args.fade_factor
+    if args.max_hops is not None:
+        config.threat_masking.max_hops = args.max_hops
+
     pipeline = FOEPPipeline(
         config=config, case_id=args.case_id, investigator=args.investigator
     )
     pipeline.all_evidence = evidence_list
 
     logger.info("Starting correlation and scoring...")
-    correlated_evidence = pipeline.run_correlation_and_scoring()
+    correlated_evidence = pipeline.run_correlation_and_scoring(
+        focus_entities=args.focus,
+        apply_masking=not args.no_masking,
+    )
     logger.info(f"Correlation complete. Processed {len(correlated_evidence)} items")
 
     output_path = Path(args.output).resolve()

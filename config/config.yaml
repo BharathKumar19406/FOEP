@@ -75,3 +75,24 @@ redaction:
   preserve_internal_ips: true
   allowlist_domains:
     - "your-company.com"
+
+# Credibility (Decay-and-Boost Model)
+credibility:
+  max_corroboration_bonus: 20
+  max_threat_boost: 25
+  malware_boost: 15
+  c2_boost: 15
+  cve_boost: 10
+  age_penalty_per_day: 2
+  age_grace_days: 30
+  max_age_penalty: 30
+  conflict_penalty: 15
+  min_credibility: 10
+
+# Regional Threat Masking
+threat_masking:
+  enabled: true
+  confidence_threshold: 50
+  fade_factor: 0.25
+  max_hops: 2
+  isolate_cases: true

@@ -47,10 +47,26 @@ setup(
     python_requires=">=3.10",
     install_requires=read_requirements("requirements.txt"),
     extras_require={
+        "graph": ["neo4j>=5.0.0"],
+        "pdf": ["weasyprint>=60.0", "tinycss2>=1.5.0"],
+        "forensics": ["dfvfs>=20240101", "volatility3>=2.0.0"],
+        "dashboard": ["streamlit", "pandas", "plotly", "pyvis"],
+        "all": [
+            "neo4j>=5.0.0",
+            "weasyprint>=60.0",
+            "tinycss2>=1.5.0",
+            "dfvfs>=20240101",
+            "volatility3>=2.0.0",
+            "streamlit",
+            "pandas",
+            "plotly",
+            "pyvis",
+        ],
         "dev": read_requirements("requirements-dev.txt"),
     },
     entry_points={
         "console_scripts": [
+            "foep=scripts.foep_cli:main",
             "foep-ingest=scripts.foep_ingest:main",
             "foep-correlate=scripts.foep_correlate:main",
             "foep-report=scripts.foep_report:main",

@@ -60,8 +60,34 @@ class GitLabConfig(BaseModel):
 class Neo4jConfig(BaseModel):
     uri: str = "bolt://localhost:7687"
     username: str = "neo4j"
-    password: SecretStr
+    password: SecretStr = Field(default=SecretStr(""))
     database: str = "neo4j"
+
+
+class OTXConfig(BaseModel):
+    enabled: bool = False
+    api_key: str = ""
+
+
+class AbuseIPDBConfig(BaseModel):
+    enabled: bool = False
+    api_key: str = ""
+
+
+class CensysConfig(BaseModel):
+    enabled: bool = False
+    api_id: str = ""
+    api_secret: str = ""
+
+
+class URLScanConfig(BaseModel):
+    enabled: bool = False
+    api_key: str = ""
+
+
+class DumpStarConfig(BaseModel):
+    enabled: bool = False
+    api_key: str = ""
 
 
 class RedactionConfig(BaseModel):
@@ -76,10 +102,23 @@ class RedactionConfig(BaseModel):
 
 class CredibilityConfig(BaseModel):
     max_corroboration_bonus: int = 20
+    max_threat_boost: int = 25
+    malware_boost: int = 15
+    c2_boost: int = 15
+    cve_boost: int = 10
     age_penalty_per_day: int = 2
+    age_grace_days: int = 30
     max_age_penalty: int = 30
     conflict_penalty: int = 15
     min_credibility: int = 10
+
+
+class ThreatMaskingConfig(BaseModel):
+    enabled: bool = True
+    confidence_threshold: int = 50
+    fade_factor: float = 0.25
+    max_hops: int = 2
+    isolate_cases: bool = True
 
 
 class FOEPConfig(BaseModel):
@@ -88,6 +127,8 @@ class FOEPConfig(BaseModel):
     """
     model_config = ConfigDict(populate_by_name=True)
 
+    case_id: Optional[str] = None
+    investigator: Optional[str] = None
     github: GitHubConfig = Field(default_factory=GitHubConfig)
     twitter: TwitterConfig = Field(default_factory=TwitterConfig)
     linkedin: LinkedInConfig = Field(default_factory=LinkedInConfig)
@@ -97,55 +138,123 @@ class FOEPConfig(BaseModel):
     neo4j: Neo4jConfig = Field(default_factory=Neo4jConfig)
     redaction: RedactionConfig = Field(default_factory=RedactionConfig)
     credibility: CredibilityConfig = Field(default_factory=CredibilityConfig)
+    threat_masking: ThreatMaskingConfig = Field(default_factory=ThreatMaskingConfig)
     case_defaults: Dict[str, Any] = Field(default_factory=dict)
-    virustotal: VirustotalConfig = VirustotalConfig()
-    shodan: ShodanConfig = ShodanConfig()
-    ipgeolocation: IPGeolocationConfig = IPGeolocationConfig()
-    whois_history: WHOISHistoryConfig = WHOISHistoryConfig()
-    archiveorg: ArchiveOrgConfig = ArchiveOrgConfig()
+    virustotal: VirustotalConfig = Field(default_factory=VirustotalConfig)
+    shodan: ShodanConfig = Field(default_factory=ShodanConfig)
+    otx: OTXConfig = Field(default_factory=OTXConfig)
+    abuseipdb: AbuseIPDBConfig = Field(default_factory=AbuseIPDBConfig)
+    censys: CensysConfig = Field(default_factory=CensysConfig)
+    urlscan: URLScanConfig = Field(default_factory=URLScanConfig)
+    dumpstar: DumpStarConfig = Field(default_factory=DumpStarConfig)
+    ipgeolocation: IPGeolocationConfig = Field(default_factory=IPGeolocationConfig)
+    whois_history: WHOISHistoryConfig = Field(default_factory=WHOISHistoryConfig)
+    archiveorg: ArchiveOrgConfig = Field(default_factory=ArchiveOrgConfig)
 
-    @field_validator("github", "twitter", "hibp", "dehashed", mode="before")
+    @field_validator("github", mode="before")
     @classmethod
-    def load_secrets_from_env(cls, v: Dict[str, Any]) -> Dict[str, Any]:
-        """Override config values with environment variables if present."""
-        if not isinstance(v, dict):
-            v = {}
-
+    def load_github_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
         if "GITHUB_API_TOKEN" in os.environ:
             v["api_token"] = os.environ["GITHUB_API_TOKEN"]
         if "GITHUB_ENABLED" in os.environ:
             v["enabled"] = os.environ["GITHUB_ENABLED"].lower() in ("true", "1", "yes")
+        return v
 
+    @field_validator("twitter", mode="before")
+    @classmethod
+    def load_twitter_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
         if "TWITTER_BEARER_TOKEN" in os.environ:
             v["bearer_token"] = os.environ["TWITTER_BEARER_TOKEN"]
         if "TWITTER_ENABLED" in os.environ:
             v["enabled"] = os.environ["TWITTER_ENABLED"].lower() in ("true", "1", "yes")
+        return v
 
+    @field_validator("hibp", mode="before")
+    @classmethod
+    def load_hibp_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
         if "HIBP_API_KEY" in os.environ:
             v["api_key"] = os.environ["HIBP_API_KEY"]
         if "HIBP_ENABLED" in os.environ:
             v["enabled"] = os.environ["HIBP_ENABLED"].lower() in ("true", "1", "yes")
+        return v
 
+    @field_validator("dehashed", mode="before")
+    @classmethod
+    def load_dehashed_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
         if "DEHASHED_EMAIL" in os.environ:
             v["email"] = os.environ["DEHASHED_EMAIL"]
         if "DEHASHED_API_KEY" in os.environ:
             v["api_key"] = os.environ["DEHASHED_API_KEY"]
         if "DEHASHED_ENABLED" in os.environ:
-            v["enabled"] = os.environ["DEHASHED_ENABLED"].lower() in (
-                "true",
-                "1",
-                "yes",
-            )
+            v["enabled"] = os.environ["DEHASHED_ENABLED"].lower() in ("true", "1", "yes")
+        return v
 
+    @field_validator("neo4j", mode="before")
+    @classmethod
+    def load_neo4j_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
         if "NEO4J_URI" in os.environ:
-            v["neo4j.uri"] = os.environ["NEO4J_URI"]
+            v["uri"] = os.environ["NEO4J_URI"]
         if "NEO4J_USERNAME" in os.environ:
-            v["neo4j.username"] = os.environ["NEO4J_USERNAME"]
+            v["username"] = os.environ["NEO4J_USERNAME"]
         if "NEO4J_PASSWORD" in os.environ:
-            v["neo4j.password"] = os.environ["NEO4J_PASSWORD"]
+            v["password"] = os.environ["NEO4J_PASSWORD"]
         if "NEO4J_DATABASE" in os.environ:
-            v["neo4j.database"] = os.environ["NEO4J_DATABASE"]
+            v["database"] = os.environ["NEO4J_DATABASE"]
+        return v
 
+    @field_validator("virustotal", mode="before")
+    @classmethod
+    def load_virustotal_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "VIRUSTOTAL_API_KEY" in os.environ:
+            v["api_key"] = os.environ["VIRUSTOTAL_API_KEY"]
+        return v
+
+    @field_validator("shodan", mode="before")
+    @classmethod
+    def load_shodan_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "SHODAN_API_KEY" in os.environ:
+            v["api_key"] = os.environ["SHODAN_API_KEY"]
+        return v
+
+    @field_validator("otx", mode="before")
+    @classmethod
+    def load_otx_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "OTX_API_KEY" in os.environ:
+            v["api_key"] = os.environ["OTX_API_KEY"]
+        return v
+
+    @field_validator("abuseipdb", mode="before")
+    @classmethod
+    def load_abuseipdb_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "ABUSEIPDB_API_KEY" in os.environ:
+            v["api_key"] = os.environ["ABUSEIPDB_API_KEY"]
+        return v
+
+    @field_validator("censys", mode="before")
+    @classmethod
+    def load_censys_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "CENSYS_API_ID" in os.environ:
+            v["api_id"] = os.environ["CENSYS_API_ID"]
+        if "CENSYS_API_SECRET" in os.environ:
+            v["api_secret"] = os.environ["CENSYS_API_SECRET"]
+        return v
+
+    @field_validator("urlscan", mode="before")
+    @classmethod
+    def load_urlscan_env(cls, v: Any) -> Dict[str, Any]:
+        v = dict(v) if isinstance(v, dict) else {}
+        if "URLSCAN_API_KEY" in os.environ:
+            v["api_key"] = os.environ["URLSCAN_API_KEY"]
         return v
 
 

@@ -1,1502 +1,252 @@
-# 🕵️‍♂️ FOEP - Forensic OSINT-to-Evidence Pipeline
+# FOEP: Forensic Open-Source Evidence Pipeline
 
-**Automated Multi-Source OSINT Collection, Threat Analysis, Correlation, and Court-Ready Reporting for Digital Forensics**
+[![Conference](https://img.shields.io/badge/IEEE-ICACT%202026-00629B.svg)](https://doi.org/10.1109/ICACT70625.2026.11748875)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
----
+Official implementation of **"FOEP: Open-Source Intelligence to Digital Evidence Forensic Pipeline"**, published at the *2026 IEEE 3rd International Conference on Advanced Computing Technologies (ICACT 2026)*.
 
-## 📌 About
-
-FOEP is an end-to-end forensic framework that automates:
-- **Collection**: Gathers evidence from forensic artifacts (disk, memory, logs) and 10+ OSINT sources
-- **Threat Detection**: Identifies malicious activity through integrated threat intelligence
-- **Correlation**: Links entities and discovers relationships using Neo4j knowledge graphs
-- **Analysis**: Generates forensic verdicts with threat scoring and recommendations
-- **Reporting**: Creates court-admissible reports with chain of custody documentation
-
-Perfect for forensic analysts who need to quickly gather data from multiple sources, detect threats, and generate comprehensive investigation reports.
-
-### ✨ Key Features
-- ✅ **Forensic Integration**: Disk images, memory dumps, system logs
-- ✅ **10+ OSINT Sources**: GitHub, Twitter, Domains, HIBP, IP Geolocation, VirusTotal, Shodan, Archive.org, Code Repos, Breaches
-- ✅ **Real-Time Threat Detection**: 6+ threat detector types (malware, phishing, botnet, persistence, LOLBin)
-- ✅ **Multi-Source Intelligence**: AbuseIPDB, OTX, Shodan, VirusTotal, Local DB, Emerging Threats
-- ✅ **Knowledge Graph**: Neo4j-based entity correlation and incident visualization
-- ✅ **Threat Analysis**: Automated malicious entity identification with confidence scoring
-- ✅ **Credibility Scoring**: Evidence weighted by source reliability and corroboration
-- ✅ **Court-Ready Reports**: HTML/PDF with forensic verdict, threat analysis, and full chain of custody
-- ✅ **Redaction**: PII protection (emails, IPs, names, usernames)
-- ✅ **Ethical Compliance**: Only public APIs and authorized forensic analysis
+FOEP is a modular digital forensics and OSINT framework that combines a **Director-Agent asynchronous orchestration engine**, a **strict Pydantic evidence schema**, a **source-aware decay-and-boost credibility scoring engine**, and **Regional Threat Masking** over a **weighted Neo4j knowledge graph** to produce reproducible, court-ready investigative reports with chain-of-custody tracking and PII redaction.
 
 ---
 
-## 🚀 Installation & Setup Guide
+## Citation
 
-### System Requirements
+If you use FOEP in your research or work, please cite the paper:
 
-| Requirement | Minimum | Recommended |
-|-------------|---------|------------|
-| **OS** | Ubuntu 18.04, macOS 10.14, Windows 10 WSL2 | Ubuntu 20.04+, macOS 11+, Windows 11 WSL2 |
-| **Python** | 3.8 | 3.10+ |
-| **RAM** | 4GB | 8GB+ |
-| **Disk Space** | 2GB | 5GB+ |
-| **Neo4j** | 4.4 (optional) | 5.x (docker) |
+```bibtex
+@inproceedings{kumar2026foep,
+  title     = {FOEP: Open-Source Intelligence to Digital Evidence Forensic Pipeline},
+  author    = {Kumar, Bathina Bharath and Subha, K. J.},
+  booktitle = {2026 International Conference on Advanced Computing Technologies (ICACT)},
+  year      = {2026},
+  pages     = {1--5},
+  publisher = {IEEE},
+  doi       = {10.1109/ICACT70625.2026.11748875},
+  note      = {ISBN: 979-8-3195-0552-1}
+}
+```
 
-### Step 1: Clone Repository
+**Authors:**
+- **Bathina Bharath Kumar** — Department of Networking and Communications, School of Computing, SRM Institute of Science and Technology, Kattankulathur – 603203, Tamil Nadu, India (`bharathkumarbathina06@gmail.com`)
+- **Subha K J\*** *(Corresponding Author)* — Department of Networking and Communications, School of Computing, SRM Institute of Science and Technology, Kattankulathur – 603203, Tamil Nadu, India (`subhak5@srmist.edu.in`)
+
+---
+
+## Research Motivation & Key Contributions
+
+Manual OSINT workflows suffer from schema drift, slow sequential collection, and correlation failures across disparate tools. Existing automated frameworks (*Search-to-Report* and *Script-to-Forensics*) frequently mix unrelated indicators across concurrent investigations, causing **attribute leakage**.
+
+FOEP addresses three core requirements of digital forensic investigations:
+1. **Entity Consistency** — Targets (IPs, domains, emails, hashes, handles) retain deterministic identities and attributes across sources and time.
+2. **Narrative and Spatial Coherence** — Observations are linked into weighted relationships that expose coherent threat infrastructure.
+3. **Multi-Source Disentanglement** — Unrelated indicators and cross-case artifacts are isolated rather than merged globally.
+
+### Core Technical Contributions
+- **Director-Agent Architecture (`src/foep/core/director.py`)**: Dispatches independent OSINT collectors concurrently using `asyncio`, bounded concurrency, per-task timeouts, daemon-thread isolation for synchronous collectors, and fault isolation so a slow or failing source never stalls the pipeline.
+- **Unified Pydantic Evidence Schema (`src/foep/normalize/schema.py`)**: Immutable (`frozen=True`), strictly validated `Evidence` records enforcing `evidence_id` (`source::key`), `entity_type`, `entity_value`, `observation_type`, `source`, `credibility_score` (0–100), `metadata`, and optional SHA-256 hashes.
+- **Source-Aware Decay-and-Boost Credibility Engine (`src/foep/credibility/scorer.py`)**:
+  ```text
+  Score = Base(source) + Corroboration + ThreatBoost - AgePenalty - ConflictPenalty
+  ```
+  - **Corroboration Boost**: `+5` per additional independent source within the same case (capped at `+20`).
+  - **Threat Boost**: Rewards indicators tied to known malware families (`+15`, e.g., Emotet, Cobalt Strike), C2 infrastructure (`+15`), and high-severity CVEs (`+10`, CVSS ≥ 7.0), capped at `+25`. Administrative keys (e.g., `case_id`) are excluded to prevent false-positive boosts.
+  - **Age Decay Penalty**: `-2` points per day for evidence **older than 30 days** (`age_grace_days=30`, capped at `-30`).
+  - **Conflict Penalty**: `-15` when sources strongly disagree on credibility or conflict with forensic artifacts.
+  - Clamped to `[10, 100]`, with every adjustment term recorded in `metadata["credibility_adjustments"]`.
+- **Regional Threat Masking & Weighted Knowledge Graph (`src/foep/correlate/masking.py`, `src/foep/correlate/graph_db.py`)**:
+  - Enforces strict cross-case isolation (`case_id` mismatch → `effective_weight = 0.0`, `case_isolated = True`).
+  - Computes BFS hop distance from `--focus` entities (including subdomain and parent–child extraction links).
+  - Keeps high-confidence in-region evidence `active` while attenuating low-confidence or distant nodes (`faded` / `masked`) for auditability without deleting data.
+  - Computes normalized edge weights (`0.0–1.0`) for Neo4j `:LINKED_TO` relationships (`weight`, `effective_weight`, `mask_status`, `corroboration_count`, `threat_boost`, `case_id`).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TB
+    A["CLI Orchestrator (foep)"] --> B["Stage 1: Evidence Ingestion Engine<br/>(FOEPDirector + asyncio, 15+ OSINT & Forensic Sources)"]
+    B --> C["Pydantic Evidence Schema<br/>(Validation, Immutability, Deterministic IDs)"]
+    C --> D["Stage 2: Correlation & Credibility Engine<br/>(EntityExtractor, EntityLinker, Decay-and-Boost Scorer)"]
+    D --> E["Regional Threat Masking<br/>(Case Isolation, Hop Distance, Weight Attenuation)"]
+    E --> F["Stage 3a: Weighted Neo4j Knowledge Graph<br/>(Optional Persistence & Cypher Queries)"]
+    E --> G["Stage 3b: Forensic Reporting<br/>(PII Redaction, SHA-256 Chain of Custody, HTML/PDF)"]
+```
+
+---
+
+## Installation
+
+Core installation uses lightweight pure-Python packages only (no Docker, Neo4j, or GTK required):
 
 ```bash
-# Clone the project
 git clone https://github.com/BharathKumar19406/FOEP.git
 cd FOEP
-
-# Verify structure
-ls -la
-# Expected: src/, scripts/, tests/, config/, setup.py, requirements.txt, requirements-dev.txt
-```
-
-### Step 2: Install System Dependencies
-
-#### **On Ubuntu/Debian:**
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y python3.10 python3.10-venv python3-pip git curl wget
-python3.10 --version  # Verify Python 3.10
-```
-
-#### **On macOS:**
-```bash
-# Install Homebrew if needed: https://brew.sh
-brew install python@3.10 git
-python3 --version  # Should show 3.10+
-```
-
-#### **On Windows (PowerShell as Admin):**
-```powershell
-# Install WSL2 environment
-wsl --install
-
-# Then in WSL Ubuntu terminal:
-sudo apt update
-sudo apt install -y python3 python3-venv python3-pip git
-```
-
-### Step 3: Create Virtual Environment
-
-```bash
-# Create virtual environment
-python3 -m venv venv
-
-# Activate it
-# On Linux/macOS:
-source venv/bin/activate
-
-# On Windows (PowerShell):
-venv\Scripts\Activate.ps1
-# On Windows (cmd.exe):
-venv\Scripts\activate.bat
-
-# Verify activation (should show (venv) prefix in terminal)
-which python
-```
-
-### Step 4: Install Project Dependencies
-
-```bash
-# Upgrade pip, setuptools, wheel
-pip install --upgrade pip setuptools wheel
-
-# Install all requirements
-pip install -r requirements.txt
-
-# (Optional) Install development dependencies for testing
-pip install -r requirements-dev.txt
-
-# Install package in development mode (enables CLI commands globally)
 pip install -e .
+```
 
-# Verify installation
-foep-ingest --help  # Should show CLI help without error
+### Optional Extras
+Install additional capabilities only when needed:
+
+```bash
+pip install -e ".[graph]"      # Neo4j weighted knowledge graph driver
+pip install -e ".[pdf]"        # WeasyPrint PDF export (requires GTK/Pango system libraries)
+pip install -e ".[forensics]"  # dfVFS & Volatility 3 disk/memory forensics
+pip install -e ".[dashboard]"  # Streamlit dashboard
+pip install -e ".[all]"        # All optional dependencies
+pip install -e ".[dev]"        # Testing & developer tools
+```
+
+### API Keys (Optional)
+`config/config.yaml` ships with empty credential fields. Free/public collectors (DNS, IPGeolocation, GitHub public profiles, GitLab public search, Archive.org, URLScan public, OTX public, mock HIBP) work without keys. Provide authenticated keys via environment variables:
+
+```bash
+export VIRUSTOTAL_API_KEY="..."
+export SHODAN_API_KEY="..."
+export OTX_API_KEY="..."
+export ABUSEIPDB_API_KEY="..."
+export CENSYS_API_ID="..."
+export CENSYS_API_SECRET="..."
+export URLSCAN_API_KEY="..."
+export GITHUB_API_TOKEN="..."
+export TWITTER_BEARER_TOKEN="..."
+export HIBP_API_KEY="..."
+export NEO4J_URI="bolt://localhost:7687"
+export NEO4J_USERNAME="neo4j"
+export NEO4J_PASSWORD="..."
 ```
 
 ---
 
-## 🎯 Quick Start: Using FOEP via CLI Commands
+## Usage
 
-FOEP provides three main CLI commands for the complete forensic pipeline. **NO Python code changes needed!**
-
-### Command 1: `foep-ingest` - Collect Evidence
-
-Gather evidence from forensics, OSINT, and threat intelligence sources.
-
+### Unified End-to-End Command
 ```bash
-# Basic usage - GitHub evidence
-foep-ingest \
-  --social "github:username" \
-  --output evidence.json \
-  --case-id CASE-2024-001
-
-# Full example with multiple sources
-foep-ingest \
-  --social "github:trailofbits" \
-  --social "twitter:jack" \
-  --breach "admin@company.com" \
-  --domain "example.com" \
-  --vt-hash "d41d8cd98f00b204e9800998ecf8427e" \
-  --output evidence.json \
-  --case-id FORENSIC-2024-001 \
-  --investigator "John Doe" \
-  --verbose
-
-# With forensic artifacts
-foep-ingest \
-  --disk /path/to/image.E01 \
-  --memory /path/to/memory.dump \
-  --log /var/log/auth.log \
-  --output forensic_evidence.json \
-  --case-id CASE-2024-001 \
-  --verbose
+foep run \
+  --case-id SUNBURST-2020 \
+  --log solarwinds_dns.log \
+  --domain avsvmcloud.com \
+  --focus avsvmcloud.com \
+  --output-dir reports/
 ```
 
-### Command 2: `foep-correlate` - Correlate & Analyze
+*(If `foep` is not on your `PATH`, invoke `python -m scripts.foep_cli` with the same arguments.)*
 
-Link entities, detect relationships, and identify threats.
+Outputs generated in `reports/`:
+- `foep_report_<CASE_ID>.html` — forensic report with redacted PII, credibility context, and custody details
+- `evidence_<CASE_ID>.json` — normalized, scored, and masked `Evidence` records
+- `custody_<CASE_ID>.json` — SHA-256 chain-of-custody manifest
 
+### Stage-by-Stage Commands
 ```bash
-# Basic correlation
-foep-correlate \
-  --input evidence.json \
-  --output correlated.json \
-  --case-id FORENSIC-2024-001
+# Phase 1: Concurrent Ingestion
+foep ingest --domain avsvmcloud.com --social github:trailofbits --case-id CASE-01 --output evidence.json
 
-# With verbose output
-foep-correlate \
-  --input evidence.json \
-  --output correlated.json \
-  --case-id FORENSIC-2024-001 \
-  --investigator "Jane Smith" \
-  --verbose
+# Phase 2: Correlation, Decay-and-Boost Scoring, & Regional Threat Masking
+foep correlate --input evidence.json --output correlated.json --case-id CASE-01 --focus avsvmcloud.com
+
+# Standalone Regional Threat Masking
+foep mask --input correlated.json --output masked.json --case-id CASE-01 --focus avsvmcloud.com --max-hops 2
+
+# Phase 3: Forensic Report Generation (HTML or PDF)
+foep report --input correlated.json --output reports/ --case-id CASE-01 --format html
 ```
 
-### Command 3: `foep-report` - Generate Forensic Report
-
-Create court-ready reports with threat analysis and chain of custody.
-
-```bash
-# Generate HTML report
-foep-report \
-  --input correlated.json \
-  --output reports/ \
-  --case-id FORENSIC-2024-001 \
-  --format html \
-  --title "Case Investigation Report" \
-  --organization "Cyber Forensics Lab"
-
-# Generate PDF report
-foep-report \
-  --input correlated.json \
-  --output reports/ \
-  --case-id FORENSIC-2024-001 \
-  --format pdf \
-  --title "Incident Response Report" \
-  --description "Comprehensive threat analysis and evidence correlation" \
-  --organization "SOC Team"
-```
-
-### Complete Pipeline Example
-
-```bash
-# Step 1: Collect evidence from multiple sources
-foep-ingest \
-  --social "github:attacker" \
-  --domain "malicious.com" \
-  --breach "suspect@email.com" \
-  --output evidence.json \
-  --case-id INVESTIGATION-2024 \
-  --investigator "Security Team"
-
-# Step 2: Correlate entities and detect threats
-foep-correlate \
-  --input evidence.json \
-  --output correlated.json \
-  --case-id INVESTIGATION-2024 \
-  --verbose
-
-# Step 3: Generate comprehensive report
-foep-report \
-  --input correlated.json \
-  --output case_reports/ \
-  --case-id INVESTIGATION-2024 \
-  --format html \
-  --title "Security Investigation Report" \
-  --organization "Incident Response Team"
-
-# Results:
-# ✅ case_reports/report.html - Interactive forensic report
-# ✅ case_reports/threat_summary.json - Threat analysis data
-# ✅ case_reports/chain_of_custody.txt - Evidence chain of custody
-echo "✅ Investigation complete! Check case_reports/ for all generated files"
-```
+### Supported CLI Flags (`foep run` / `foep ingest`)
+- **Forensic sources:** `--disk`, `--memory`, `--log`, `--log-dir`
+- **OSINT & Threat Intelligence:** `--domain`, `--social`, `--twitter`, `--linkedin`, `--breach`, `--code`, `--vt-hash`, `--otx-ip`, `--otx-domain`, `--otx-hash`, `--abuseipdb`, `--shodan-ip`, `--censys-ip`, `--censys-cert`, `--urlscan-url`, `--urlscan-domain`, `--dumpstar-email`, `--dumpstar-username`, `--dumpstar-phone`, `--archive-org`
+- **Orchestration & Masking:** `--max-concurrency`, `--focus`, `--confidence-threshold`, `--fade-factor`, `--max-hops`, `--no-masking`
 
 ---
 
-## 🔧 Step 5: (Optional) Setup Neo4j for Graph Correlation
+## Real-World Case Walkthrough: SolarWinds SUNBURST (Dec 2020)
 
-#### **Option A: Docker (Recommended)**
-```bash
-# Install Docker: https://docs.docker.com/get-docker/
+Given a server DNS log containing a public CISA/FireEye indicator (`avsvmcloud.com` subdomain + SHA-256 hash `019085a76ba7110fff2e2705d22f87b6c59b1f7e034079a40552b968a3562a67`) alongside benign browser traffic (`fonts.googleapis.com`), FOEP executes the complete investigation in one command:
 
-# Start Neo4j container
-docker run -d \
-  --name foep-neo4j \
-  -p 7474:7474 -p 7687:7687 \
-  -e NEO4J_AUTH=neo4j/foep-password \
-  neo4j:5.0
-
-# Wait for startup
-sleep 30
-
-# Verify
-curl http://localhost:7474
-# Open browser: http://localhost:7474
-# Login: neo4j / foep-password
+```text
+2020-12-13T08:15:22Z host=orion-srv-01 query=7c3a.appsync-api.us-east-1.avsvmcloud.com src=10.0.12.44 dll=SolarWinds.Orion.Core.BusinessLayer.dll sha256=019085a76ba7110fff2e2705d22f87b6c59b1f7e034079a40552b968a3562a67 note="SUNBURST C2 beacon"
+2020-12-13T09:02:10Z host=workstation-07 user=jsmith query=fonts.googleapis.com src=10.0.12.88 note="Normal browser traffic"
 ```
 
-#### **Option B: Ubuntu/Debian**
-```bash
-# Add Neo4j repository
-wget -O - https://debian.neo4j.com/neotechnology.gpg.key | sudo apt-key add -
-echo 'deb https://debian.neo4j.com stable latest' | sudo tee /etc/apt/sources.list.d/neo4j.list
-
-# Install
-sudo apt update
-sudo apt install -y neo4j
-
-# Start service
-sudo systemctl start neo4j
-sudo systemctl enable neo4j
-
-# Set password
-sudo neo4j-admin dbms set-initial-password foep-password
-sudo systemctl restart neo4j
-```
-
-### Step 6: Configure Application
-
-```bash
-# Review/edit configuration
-cat config/config.yaml
-
-# Update config with your settings:
-# - Neo4j connection details
-# - Threat intelligence API keys (optional)
-# - Redaction preferences
-# - Case defaults
-```
+Observed results against live public infrastructure:
+- `dns::avsvmcloud.com` resolved live to **`20.140.0.1`** (`Microsoft Corporation`, United States — the sinkhole IP) and was corroborated by `archiveorg` (`70 → 80`, `+10` corroboration).
+- **Regional Threat Masking** (`--focus avsvmcloud.com`):
+  - **Active (`11` items):** SUNBURST beacon log (`+15` `c2_infrastructure` boost, `dist=1`), subdomain `7c3a.appsync-api.us-east-1.avsvmcloud.com` (`dist=0`), CISA SHA-256 hash (`dist=2`), infected host `10.0.12.44` (`dist=2`), `avsvmcloud.com` (`dist=0`), sinkhole `20.140.0.1` (`dist=1–2`).
+  - **Masked (`3` noise items):** `workstation-07` log, `fonts.googleapis.com`, and `10.0.12.88` (`dist=None`, `weight=0.06`).
+  - **Isolated (`2` cross-case items):** Indicators belonging to a separate `case_id` sharing `avsvmcloud.com` (`effective_weight=0.00`).
 
 ---
 
-## 📦 Project Dependencies & Modules
+## Live Verification Snapshot (Public No-Key Sources)
 
-### Core Python Packages
+| Target | Collector | Live Output |
+|---|---|---|
+| `avsvmcloud.com` | `domains` (`dns` + `ipgeolocation`) | Resolved to `20.140.0.1` (`Microsoft Corporation`, US) |
+| `185.220.101.132` | `ipgeolocation` + `otx` | `Stiftung Erneuerbare Freiheit` (DE); `pulse_count: 50` |
+| `trailofbits` | `social.github` | `22` items (`302` public repos, `3545` followers, public contact) |
+| `https://www.cisa.gov` | `archiveorg` | Wayback snapshot record retrieved |
+| `solarwinds.com` | `urlscan` | Domain scan record retrieved |
+| `CVE-2021-44228` | `code_repos` (GitLab public) | Matched `innovision-public/log4j-shell-poc` |
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| **pydantic** | >=2.0.0 | Data validation and schema modeling |
-| **PyYAML** | >=6.0.0 | Configuration file parsing |
-| **requests** | >=2.28.0 | HTTP client for API calls |
-| **Jinja2** | >=3.0.0 | Report templating engine |
-| **beautifulsoup4** | >=4.12.0 | HTML parsing for OSINT |
-| **lxml** | >=4.9.0 | XML/HTML processing |
-| **neo4j** | >=5.0.0 | Neo4j graph database driver |
+---
 
-### Forensic Analysis Packages
+## Paper Evaluation Summary
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| **dfvfs** | >=20240101 | Digital forensics virtual filesystem |
-| **volatility3** | >=2.0.0 | Memory dump analysis |
+As reported in the IEEE ICACT 2026 paper across **50 real-world forensic scenarios** (Corporate Threat Intelligence: 15, Social Media Impersonation: 12, Domain Squatting: 10, Breach Response: 8, Malicious Infrastructure: 5):
 
-### Testing & Quality
+| Metric | Manual Baseline | FOEP | Improvement |
+|---|---:|---:|---|
+| Average Collection Time | 28.7 min | 4.2 min | 85.4% reduction |
+| Report Generation Time | 45.0 min | 1.8 min | 96.0% reduction |
+| Total Investigation Time | 73.7 min | 6.0 min | 87.0%–98.7% reduction |
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| **pytest** | >=7.0.0 | Testing framework |
-| **pytest-cov** | >=4.0.0 | Code coverage analysis |
-| **pytest-mock** | >=3.10.0 | Test mocking utilities |
-| **black** | >=23.0.0 | Code formatting |
-| **mypy** | >=1.5.0 | Static type checking |
-| **flake8** | >=6.0.0 | Code linting |
-| **isort** | >=5.12.0 | Import sorting |
+| Indicator Category | Detection Rate | Avg. Confidence |
+|---|---:|---:|
+| Emotet C2 IPs | 100% | 95.2 |
+| Malware Hashes | 100% | 97.8 |
+| Exposed Services (Shodan) | 96% | 82.4 |
+| Phishing Domains | 92% | 88.7 |
 
-### Project Structure
+**Credibility Scoring Validation:** 89% agreement within ±10 points, MAE `6.3` (100-point scale), Pearson `r = 0.91`.
 
-```
+---
+
+## Repository Structure
+
+```text
 FOEP/
-├── src/foep/                          # Main package
-│   ├── core/                          # Core pipeline orchestration
-│   │   ├── config.py                  # Configuration management
-│   │   └── pipeline.py                # Main orchestration (with threat detection)
-│   ├── ingest/                        # Data ingestion
-│   │   ├── forensic/                  # Disk, memory, log analysis
-│   │   ├── osint/                     # GitHub, Twitter, Shodan, etc.
-│   │   └── threat_utils.py            # Threat detection utilities
-│   ├── threat/                        # Threat detection & intelligence
-│   │   ├── threat_detector.py         # Local threat detection engine
-│   │   ├── threat_intelligence_aggregator.py  # Multi-source threat feeds
-│   │   ├── threat_parser.py           # AbuseIPDB, OTX, Shodan parsing
-│   │   ├── threat_correlation.py      # Threat incident correlation
-│   │   └── threat_schema.py           # Data schemas for threats
-│   ├── normalize/                     # Evidence normalization
-│   │   ├── schema.py                  # Evidence data models
-│   │   ├── transformer.py             # Data transformation
-│   │   └── hash_utils.py              # Cryptographic hashing
-│   ├── correlate/                     # Entity correlation & linking
-│   │   ├── extractor.py               # Entity extraction
-│   │   ├── linker.py                  # Entity relationship linking
-│   │   └── graph_db.py                # Neo4j graph operations
-│   ├── credibility/                   # Evidence credibility scoring
-│   │   └── scorer.py                  # Credibility calculation
-│   ├── report/                        # Report generation
-│   │   ├── generator.py               # Main report generator
-│   │   ├── custody.py                 # Chain of custody tracking
-│   │   ├── redactor.py                # PII redaction
-│   │   └── templates/                 # HTML/CSS templates
-│   └── sources.py                     # Credibility sources
-├── scripts/                           # CLI scripts
-│   ├── foep_ingest.py                 # Evidence ingestion CLI
-│   ├── foep_correlate.py              # Correlation CLI
-│   ├── foep_report.py                 # Report generation CLI
-│   └── threat_detection_demo.py       # Threat detection demo
-├── tests/                             # Test suite
-│   ├── unit/                          # Unit tests
-│   └── integration/                   # Integration tests
-├── config/                            # Configuration files
-│   └── config.yaml                    # Main configuration
-├── setup.py                           # Package installer
-├── requirements.txt                   # Core dependencies
-├── requirements-dev.txt               # Development dependencies
-└── README.md                          # This file
+├── config/config.yaml            # Pipeline, credibility, masking, and redaction config
+├── scripts/
+│   ├── foep_cli.py               # Unified CLI (run | ingest | correlate | mask | report)
+│   ├── foep_ingest.py            # Concurrent OSINT & forensic ingestion CLI
+│   ├── foep_correlate.py         # Correlation, scoring, & masking CLI
+│   ├── foep_report.py            # HTML/PDF forensic report CLI
+│   └── threat_detection_demo.py  # Threat detection & verdict pipeline script
+├── src/foep/
+│   ├── core/                     # config.py, director.py (asyncio), pipeline.py
+│   ├── normalize/                # schema.py (Pydantic), hash_utils.py, transformer.py
+│   ├── ingest/                   # forensic/ (disk, memory, logs) & osint/ (14 collectors)
+│   ├── correlate/                # extractor.py, linker.py, masking.py, graph_db.py
+│   ├── credibility/              # sources.py, scorer.py (decay-and-boost)
+│   ├── threat/                   # threat_schema.py, parsers, detectors, verdict templates
+│   └── report/                   # redactor.py, custody.py, generator.py, templates/
+├── dashboard/                    # Optional Streamlit monitoring dashboard
+└── tests/                        # Unit and integration test suites
 ```
 
 ---
 
-## 🎯 Usage & Execution Guide
-
-### 1️⃣ Run Threat Detection Demo
-
-Quickly see threat detection capabilities:
+## Testing
 
 ```bash
-# From project root
-python scripts/threat_detection_demo.py
-
-# Expected output:
-# ✅ Local threat detection: Detects malware, C2 domains, botnet IPs, etc.
-# ✅ Threat aggregation: Queries multiple intelligence sources
-# ✅ Evidence enrichment: Adds threat metadata to evidence
-# ✅ Threat filtering: Categorizes by severity
-# ✅ Summary generation: Statistical analysis
-```
-
-### 2️⃣ Run Unit Tests
-
-Verify installation and basic functionality:
-
-```bash
-# Run all unit tests
-python -m pytest tests/unit/ -v
-
-# Run specific test
-python -m pytest tests/unit/test_normalize.py -v
-
-# Run with coverage
-python -m pytest tests/unit/ --cov=src/foep --cov-report=html
-```
-
-### 3️⃣ Run Integration Tests
-
-Test complete pipeline workflow:
-
-```bash
-# Run integration tests
-python -m pytest tests/integration/ -v
-
-# Run specific integration test
-python -m pytest tests/integration/test_full_pipeline.py::TestFullPipeline::test_full_pipeline_basic -v
-```
-
-### 4️⃣ Run Full Pipeline (Python Script)
-
-Process evidence through complete workflow:
-
-```bash
-python << 'EOF'
-import sys
-sys.path.insert(0, 'src')
-
-from foep.core.config import load_config
-from foep.core.pipeline import FOEPPipeline
-
-# Load configuration
-config = load_config('config/config.yaml')
-
-# Initialize pipeline
-pipeline = FOEPPipeline(
-    config=config,
-    case_id='DEMO-CASE-001',
-    investigator='Forensic Analyst'
-)
-
-# Example 1: OSINT Collection Only
-print("=" * 80)
-print("EXAMPLE 1: OSINT Collection and Threat Analysis")
-print("=" * 80)
-
-osint_evidence = pipeline.run_osint_collection(
-    social_queries=[
-        {'platform': 'github', 'identifier': 'torvalds'},
-        {'platform': 'twitter', 'identifier': 'elonmusk'}
-    ],
-    breach_queries=[
-        {'query': 'test@example.com', 'type': 'email'}
-    ]
-)
-
-print(f"Collected {len(osint_evidence)} OSINT items")
-
-# Perform threat analysis
-threat_analysis = pipeline.run_threat_analysis()
-print(f"Threat analysis: {threat_analysis['summary']['total_threats']} threats detected")
-
-# Generate report
-report_path = pipeline.generate_report(
-    output_dir='reports/demo_osint',
-    format='html'
-)
-print(f"✅ Report generated: {report_path}")
-
-EOF
-```
-
-### 5️⃣ Using CLI Scripts
-
-#### Ingestion
-```bash
-# Collect OSINT evidence
-python scripts/foep_ingest.py \
-  --social "github:linus" \
-  --social "twitter:vint" \
-  --domain "example.com" \
-  --breach "user@example.com" \
-  --output evidence.json \
-  --case-id DEMO-2026
-```
-
-#### Correlation
-```bash
-# Correlate entities
-python scripts/foep_correlate.py \
-  --input evidence.json \
-  --output correlated.json \
-  --case-id DEMO-2026
-```
-
-#### Reporting
-```bash
-# Generate report
-python scripts/foep_report.py \
-  --input correlated.json \
-  --output reports/demo/ \
-  --case-id DEMO-2026 \
-  --format html
-```
-
-### 6️⃣ Python API Usage
-
-```python
-from foep.core.config import load_config
-from foep.core.pipeline import FOEPPipeline
-from foep.ingest.threat_utils import create_threat_summary, filter_evidence_by_threat_level
-
-# Initialize
-config = load_config('config/config.yaml')
-pipeline = FOEPPipeline(config, 'CASE-001', 'Analyst')
-
-# Collect evidence
-forensic_evidence = pipeline.run_forensic_ingestion(
-    disk_images=['disk.img'],
-    log_directories=['/var/log']
-)
-
-osint_evidence = pipeline.run_osint_collection(
-    social_queries=[{'platform': 'github', 'identifier': 'torvalds'}]
-)
-
-# Threat analysis
-threat_analysis = pipeline.run_threat_analysis()
-print(f"Critical threats: {threat_analysis['summary']['critical_count']}")
-
-# Correlation
-scored_evidence = pipeline.run_correlation_and_scoring()
-
-# Generate report
-report = pipeline.generate_report(
-    output_dir='reports',
-    format='html',
-    case_info={'description': 'Investigation into suspicious activity'}
-)
-print(f"Report: {report}")
+pytest tests/unit/test_resume_features.py tests/unit/test_normalize.py -v
 ```
 
 ---
 
-## 📊 Threat Detection Capabilities
+## Ethics, Privacy & License
 
-### 6 Specialized Threat Detectors
+FOEP is intended strictly for authorized digital forensics, incident response, threat intelligence, and academic research. Automated PII redaction aligns with GDPR and CCPA/CPRA evidence-handling principles. All API credentials should be supplied via environment variables rather than committed to configuration files.
 
-1. **MalwareHashDetector**: Known malware hash identification
-2. **MaliciousDomainDetector**: C2 servers, phishing infrastructure
-3. **MaliciousIPDetector**: Botnet C2, exposed risky ports, geolocation threats
-4. **MaliciousURLDetector**: Malicious download URLs, payload distribution
-5. **BehavioralThreatDetector**: Persistence mechanisms, suspicious file patterns
-6. **ProcessThreatDetector**: Living-off-the-land (LOLBin) attacks
-
-### 7 Threat Intelligence Sources
-
-1. **AbuseIPDB** - IP reputation database
-2. **OTX** - Open Threat Exchange
-3. **Shodan** - Security exposure data
-4. **VirusTotal** - Malware hash detection
-5. **Local Malware DB** - Custom threat indicators
-6. **Emerging Threats** - Emerging threat feeds
-7. **Abuse Feeds** - Aggregated abuse data
-
-### Threat Levels
-
-- 🔴 **CRITICAL** (80-100%): Immediate action required
-- 🟠 **HIGH** (60-79%): Significant risk
-- 🟡 **MEDIUM** (40-59%): Moderate concern
-- 🟢 **LOW** (20-39%): Minor concern
-- ⚪ **INFO** (0-19%): Informational
-
----
-
-## 🧪 Verification & Troubleshooting
-
-### Verify Installation
-
-```bash
-# Test imports
-python -c "from foep.core.pipeline import FOEPPipeline; print('✅ OK')"
-
-# Run demo
-python scripts/threat_detection_demo.py
-
-# Run tests
-python -m pytest tests/unit/test_normalize.py -v
-```
-
-### Common Issues
-
-| Issue | Solution |
-|-------|----------|
-| `ModuleNotFoundError: No module named 'foep'` | Run `pip install -e .` from project root |
-| `Neo4j connection refused` | Check Neo4j is running: `docker ps` or `sudo systemctl status neo4j` |
-| `API key missing` | Add keys to `config/config.yaml` or use default mock responses |
-| `Permission denied` on config | Run `chmod 644 config/config.yaml` |
-
-### Check Logs
-
-```bash
-# View recent logs
-tail -f test.log
-
-# Run with verbose output
-python -m pytest tests/ -v -s
-```
-
----
-
-## 📝 Example Investigation Workflow
-
-```bash
-#!/bin/bash
-
-# Step 1: Create case directory
-mkdir -p investigations/case-001/{evidence,reports}
-cd investigations/case-001
-
-# Step 2: Collect OSINT
-python ../../scripts/foep_ingest.py \
-  --social "github:suspect-user" \
-  --domain "suspect.com" \
-  --breach "suspect@email.com" \
-  --output evidence/raw.json \
-  --case-id CASE-001
-
-# Step 3: Correlate entities
-python ../../scripts/foep_correlate.py \
-  --input evidence/raw.json \
-  --output evidence/correlated.json \
-  --case-id CASE-001
-
-# Step 4: Generate report
-python ../../scripts/foep_report.py \
-  --input evidence/correlated.json \
-  --output reports/ \
-  --case-id CASE-001 \
-  --format html
-
-# Step 5: Review outputs
-echo "Investigation complete!"
-echo "Reports generated in: reports/"
-ls -la reports/
-```
-
----
-
-## 📞 Support & Documentation
-
-- **Bug Reports**: Check existing issues or create new ones
-- **Questions**: Post in discussions section
-- **Configuration**: See `config/config.yaml` for all options
-- **API Docs**: Detailed in source code docstrings
-
----
-
-## 📄 License
-
-This project is provided as-is for forensic analysis and research purposes.
-
----
-
-## ✅ Getting Started Checklist
-
-- [ ] Clone repository: `git clone ...`
-- [ ] Install Python 3.10+: `python3 --version`
-- [ ] Create venv: `python3 -m venv venv && source venv/bin/activate`
-- [ ] Install deps: `pip install -r requirements.txt`
-- [ ] Run demo: `python scripts/threat_detection_demo.py`
-- [ ] Run tests: `python -m pytest tests/unit/test_normalize.py -v`
-- [ ] (Optional) Setup Neo4j via Docker
-- [ ] Read `config/config.yaml`
-- [ ] Run full pipeline: See "Python API Usage" section
-- [ ] Generate reports: See "Execution Guide" section
-
-🚀 **You're ready to go! Start with the threat detection demo to see FOEP in action.**
-    api_key: "YOUR_SHODAN_KEY"  # Optional
-
-# OSINT Sources  
-github:
-  enabled: true
-  api_key: "" # Optional
-
-twitter:
-  enabled: true
-  api_key: "" # Optional
-
-virustotal:
-  enabled: false
-  api_key: "YOUR_VIRUSTOTAL_KEY"
-```
-
-#### **Phase 8: Run Tests to Verify Complete Setup**
-
-```bash
-# 1. Run all unit tests
-python -m pytest tests/unit/ -v
-
-# 2. Run threat detection tests
-python -m pytest tests/unit/ -k threat -v
-
-# 3. Check test coverage
-python -m pytest tests/ --cov=src/foep --cov-report=term-missing
-
-# 4. Expected result: All tests should PASS ✅
-```
-
----
-
-## 🚀 Quick Verification After Setup
-
-```bash
-# Verify your installation is complete
-bash << 'EOF'
-echo "" && echo "=== FOEP Installation Verification ==="
-echo ""
-echo "✓ Python Version:"
-python --version
-echo ""
-echo "✓ Virtual Environment:"
-echo "Location: $(which python)"
-echo ""
-echo "✓ Key Packages:"
-pip list | grep -E "foep|pydantic|neo4j|pytest|jinja2"
-echo ""
-echo "✓ Project Structure:"
-ls -d src/foep/*/
-echo ""
-echo "✓ Running smoke test..."
-python -m pytest tests/unit/test_normalize.py -q
-echo ""
-echo "=== Setup Complete! ==="
-EOF
-```
-
----
-
-## 🧪 Testing
-
-### Verify CLI Commands Work
-
-```bash
-# Test foep-ingest CLI
-foep-ingest --help
-
-# Test foep-correlate CLI  
-foep-correlate --help
-
-# Test foep-report CLI
-foep-report --help
-
-# All commands should display usage and options without error
-```
-
-### Run All Unit Tests
-```bash
-# Using pytest
-python -m pytest tests/ -v
-
-# Or use the provided test runner
-python run_all_tests.py
-
-# With coverage
-python -m pytest tests/ --cov=src/foep --cov-report=html
-```
-
-### Run Specific Test Suites
-```bash
-# Unit tests only
-python -m pytest tests/unit/ -v
-
-# Integration tests  
-python -m pytest tests/integration/ -v
-
-# Specific test file
-python -m pytest tests/unit/test_normalize.py -v
-
-# Threat detection tests
-python -m pytest tests/ -k threat -v
-```
-
-### Expected Test Results
-```
-tests/unit/test_normalize.py ..................... [100%]
-✅ 17 passed in 0.18s
-```
-
----
-
-## 📂 Project Structure
-
-```
-FOEP/
-├── src/foep/                  # Main package
-│   ├── core/                 # Core pipeline
-│   │   ├── config.py        # Configuration management
-│   │   └── pipeline.py      # Main orchestration
-│   ├── ingest/              # Data collection
-│   │   ├── forensic/        # Disk, memory, logs
-│   │   └── osint/           # GitHub, Twitter, etc.
-│   ├── normalize/           # Schema & transformation
-│   │   ├── schema.py        # Evidence schema
-│   │   └── hash_utils.py    # Hash operations
-│   ├── correlate/           # Graph correlation
-│   │   ├── graph_db.py      # Neo4j integration
-│   │   └── linker.py        # Entity linking
-│   ├── threat/              # 🚨 THREAT DETECTION
-│   │   ├── threat_schema.py # Threat intelligence models
-│   │   ├── threat_parser.py # AbuseIPDB, OTX, Shodan parsers
-│   │   ├── threat_correlation.py  # Neo4j incident correlation
-│   │   └── forensic_verdict_template.py  # Verdict generation
-│   ├── report/              # Report generation
-│   │   ├── generator.py     # Report builder
-│   │   └── redactor.py      # Sensitive data redaction
-│   └── credibility/         # Score calculation
-├── scripts/                  # CLI entry points
-│   ├── foep_ingest.py       # Data collection CLI
-│   ├── foep_correlate.py    # Correlation CLI
-│   ├── foep_report.py       # Report generation CLI
-│   └── threat_detection_demo.py  # 🚨 Threat detection demo
-├── tests/                   # Test suite
-│   ├── unit/               # Unit tests (17 passing)
-│   └── integration/        # Integration tests
-├── threat_detection_results/  # 🚨 Demo output files
-├── dashboard/              # Web dashboard (optional)
-├── config/                 # Configuration files
-└── README.md              # This file
-```
-
----
-
-## 🧪 Usage Examples
-
-### Basic OSINT Collection
-```bash
-# Single source
-foep-ingest --domain "example.com" --output domain.json
-
-# Multi-source
-foep-ingest \
-  --social "github:user123" \
-  --social "twitter:user123" \
-  --breach "user@example.com" \
-  --output osint.json
-```
-
-### Full Forensic Pipeline
-```bash
-# 1. Collect evidence
-foep-ingest \
-  --social "github:trailofbits" \
-  --social "twitter:jack" \
-  --domain "microsoft.com" \
-  --breach "account-exists@hibp-integration-tests.com" \
-  --output evidence.json \
-  --case-id FORENSIC-2026
-
-# 2. Correlate entities
-foep-correlate --input evidence.json --output correlated.json --case-id FORENSIC-2026
-
-# 3. Generate report
-foep-report --input correlated.json --output reports/ --case-id FORENSIC-2026 --format html
-```
-
-### View Knowledge Graph
-1. Open [http://localhost:7474](http://localhost:7474)
-2. Login: `neo4j` / `neo4j`
-3. Run query:
-   ```cypher
-   MATCH (e:Evidence) RETURN e
-   ```
-
-
----
-
-## 🏗️ Architecture
-
-```
-CLI → Ingestion → Normalization → Correlation → Reporting
-          │            │             │            │
-          ▼            ▼             ▼            ▼
-      GitHub       Evidence      Knowledge     HTML/PDF
-      Twitter      Schema         Graph        Report
-      Domain                     (Neo4j)
-      Breach
-```
-
-### Core Components
-- **Ingestion**: Collects raw data from OSINT sources
-- **Normalization**: Converts to `Evidence` schema with credibility scores
-- **Correlation**: Links related entities using Neo4j
-- **Reporting**: Generates redacted, court-ready outputs
-
----
-
-## 🚨 Threat Detection Pipeline (NEW)
-
-### Overview
-Automated threat detection and forensic verdict generation from multiple threat intelligence sources.
-
-### Threat Detection Stages
-
-#### **Stage 1: Threat Intelligence Parsing**
-Parses threat data from three major threat sources with confidence scoring:
-
-| Source | Entity Type | Threat Level Mapping | Output |
-|--------|-------------|----------------------|--------|
-| **AbuseIPDB** | IPv4/IPv6 | Confidence 0-100 → CRITICAL/HIGH/MEDIUM | Abuse reports, GeoIP, indicators |
-| **OTX (Alienvault) ** | Domains, IPs, Hashes | Verdict → Threat level + Campaigns | Threat campaigns, behavioral analysis |
-| **Shodan** | Infrastructure IPs | Service Risk Score | Exposed services, versions, recommendations |
-
-**Example:**
-```python
-from src.foep.threat.threat_parser import AbuseIPDBParser, OTXParser, ShodanParser
-from src.foep.normalize.schema import Evidence
-
-# Create evidence
-evidence = Evidence(
-    evidence_id="abuseipdb::ip::192.168.1.100",
-    entity_type="ip_address",
-    entity_value="192.168.1.100",
-    observation_type="threat_intel",
-    source="abuseipdb"
-)
-
-# Parse threats
-parser = AbuseIPDBParser()
-threat_intel = parser.parse(evidence, abuse_data={
-    "abuseConfidenceScore": 92,
-    "totalReports": 3,
-    "reports": [...]
-})
-
-print(f"Threat Level: {threat_intel.threat_level}")  # CRITICAL
-print(f"Score: {threat_intel.threat_score}")  # 92.0
-```
-
-#### **Stage 2: Incident Correlation**
-Creates Neo4j Incident nodes and links malicious entities:
-
-```python
-from src.foep.threat.threat_correlation import ThreatCorrelationEngine
-
-engine = ThreatCorrelationEngine()
-
-# Create incident from threat
-incident = engine.create_incident_from_threat(threat_intel, case_id="FORENSIC-2024-001")
-
-# Generate Neo4j Cypher queries
-cypher_queries = engine.build_incident_graph_query([incident])
-
-# Correlate incidents to find patterns
-patterns = engine.correlate_incidents([incident1, incident2, incident3])
-```
-
-**Output:** Neo4j Incident nodes with relationships:
-- `Incident` → `INVOLVES` → `Evidence`
-- `Incident` → `PERPETRATED_BY` → `ThreatActor`
-- `Incident` → `RELATED_TO` → `Incident`
-
-#### **Stage 3: Forensic Verdict Generation**
-Automated verdict with conclusions and recommendations:
-
-```python
-from src.foep.threat.forensic_verdict_template import ForensicVerdictGenerator
-from src.foep.threat.threat_schema import ForensicVerdict
-
-verdict = ForensicVerdict(
-    verdict="MALICIOUS",
-    confidence_level=92,
-    threat_evidences=threats,
-    conclusions="2 malicious entities identified across 3 evidence items",
-    recommendations=["Block IPs immediately", "Monitor for campaigns", ...]
-)
-
-generator = ForensicVerdictGenerator()
-html_report = generator.render_html_report(verdict)
-text_report = generator.render_text_report(verdict)
-json_report = generator.render_json_report(verdict)
-```
-
-### Run Threat Detection Demo
-
-```bash
-# Execute full threat detection pipeline with sample data
-cd FOEP
-python scripts/threat_detection_demo.py
-
-# Output files will be generated in threat_detection_results/:
-# - threat_intelligence.json     (Parsed threats from all 3 sources)
-# - incidents_correlation.json   (Neo4j incidents created)
-# - neo4j_queries.cypher         (Cypher DDL for Neo4j graph)
-# - verdict_report.html          (Interactive HTML verdict)
-# - verdict_report.json          (Machine-readable verdict)
-# - verdict_textreport.txt       (ASCII formatted verdict)
-
-# View generated files
-ls -lh threat_detection_results/
-
-# View text report
-cat threat_detection_results/verdict_textreport.txt
-
-# View HTML report (open in browser)
-open threat_detection_results/verdict_report.html  # macOS
-xdg-open threat_detection_results/verdict_report.html  # Linux
-start threat_detection_results/verdict_report.html  # Windows
-```
-
-### Integration with Main Pipeline
-
-```bash
-# Full forensic pipeline with threat detection
-foep-ingest --social "github:user" --output evidence.json
-foep-correlate --input evidence.json --output correlated.json
-foep-report --input correlated.json --with-threats --output reports/
-```
-
-### Threat Schema Models
-
-```python
-class ThreatLevel(str, Enum):
-    CRITICAL = "critical"     # Immediate action required
-    HIGH = "high"            # Urgent investigation
-    MEDIUM = "medium"        # Important but not immediate
-    LOW = "low"              # Monitor
-    INFO = "info"            # Informational
-    BENIGN = "benign"        # No threat
-
-class ThreatIntelligence(BaseModel):
-    evidence_id: str
-    entity_value: str
-    threat_level: ThreatLevel
-    threat_score: float  # 0-100
-    is_malicious: bool
-    indicators: List[ThreatIndicator]
-    sources: Dict[str, str]
-
-class IncidentNode(BaseModel):
-    incident_id: str
-    case_id: str
-    incident_type: str  # malware_infection, phishing_campaign, etc.
-    severity_score: float
-    affected_entities: List[str]
-    threat_actors: List[str]
-    recommended_actions: List[str]
-
-class ForensicVerdict(BaseModel):
-    verdict: str  # MALICIOUS, SUSPICIOUS, BENIGN, INCONCLUSIVE
-    confidence_level: int  # 0-100%
-    threat_evidences: List[ThreatIntelligence]
-    conclusions: str
-    recommendations: List[str]
-```
-
----
-
-## 🎯 Generate Sample Reports
-
-### Create Sample Evidence
-
-```bash
-# Create a sample evidence JSON file
-cat > sample_evidence.json << 'EOF'
-{
-  "evidence_id": "sample::osint::001",
-  "entity_type": "username",
-  "entity_value": "example-user",
-  "observation_type": "osint_social",
-  "source": "github",
-  "metadata": {
-    "name": "Example User",
-    "public_repos": 42,
-    "followers": 250,
-    "created_at": "2020-01-15"
-  },
-  "credibility_score": 85,
-  "case_id": "SAMPLE-2026"
-}
-EOF
-```
-
-### Run Forensic Pipeline
-
-```bash
-# 1. Normalize evidence
-foep-ingest --input sample_evidence.json --output normalized.json
-
-# 2. Correlate entities
-foep-correlate --input normalized.json --output correlated.json --case-id SAMPLE-2026
-
-# 3. Generate report
-foep-report --input correlated.json --output reports/ --case-id SAMPLE-2026 --format html
-
-# 4. View generated reports
-ls -lh reports/
-```
-
-### Run Full Threat Detection Pipeline
-
-```bash
-# Run with threat detection enabled
-foep-report --input correlated.json --output reports/ --with-threats --case-id SAMPLE-2026
-
-# Generated report will include:
-# ✅ Threat intelligence analysis
-# ✅ Neo4j incident nodes
-# ✅ Forensic verdict (MALICIOUS/SUSPICIOUS/BENIGN)
-# ✅ Confidence scoring
-# ✅ Actionable recommendations
-```
-
----
-
-## ⚙️ Configuration
-
-Edit `config/config.yaml`:
-
-```yaml
-# Enable/disable sources
-github:
-  enabled: true
-
-twitter:
-  enabled: true
-
-# API keys (optional)
-virustotal:
-  enabled: false
-  api_key: ""
-
-# Neo4j connection
-neo4j:
-  uri: "bolt://localhost:7687"
-  username: "neo4j"
-  password: "neo4j"
-```
-
----
-
-## 🛡️ Ethical Compliance
-
-FOEP adheres to strict ethical guidelines:
-- ✅ Only uses **publicly available data**
-- ✅ Respects **robots.txt** and **rate limits**
-- ✅ No credential harvesting or private data access
-- ✅ Compliant with **GDPR** and **CCPA** for public data
-
----
-
-## 📚 References
-
-- [Have I Been Pwned API](https://haveibeenpwned.com/API/v3)
-- [Neo4j Graph Data Modeling](https://neo4j.com/developer/guide-data-modeling/)
-- [OSINT Framework](https://osintframework.com/)
-
-
----
-
-## 🗄️ Neo4j Graph Database Setup & Usage
-
-> **Note**: Neo4j is **OPTIONAL**. All FOEP functionality works without it. Neo4j only enables graph visualization and complex relationship queries.
-
-### Option 1: Docker Setup (Recommended for Kali/Ubuntu)
-
-```bash
-# Install Docker (if not already installed)
-curl -fsSL https://get.docker.com -o get-docker.sh && sudo bash get-docker.sh
-
-# Start Neo4j container
-docker run -d \
-  --name foep-neo4j \
-  -p 7474:7474 \
-  -p 7687:7687 \
-  -e NEO4J_AUTH=neo4j/foep-password \
-  neo4j:5.0
-
-# Wait for startup
-sleep 30
-
-# Verify it's running
-docker ps | grep foep-neo4j
-
-# Access Neo4j Browser
-# Open http://localhost:7474 in your browser
-# Login: neo4j / foep-password
-```
-
-### Option 2: Ubuntu/Debian Native Install
-
-```bash
-# Add Neo4j repository
-curl https://debian.neo4j.com/neotechnology.gpg.key | sudo apt-key add -
-sudo echo 'deb https://debian.neo4j.com stable latest' | tee /etc/apt/sources.list.d/neo4j.list
-
-# Install
-sudo apt update
-sudo apt install -y neo4j
-
-# Start service
-sudo systemctl start neo4j
-sudo systemctl enable neo4j
-
-# View service status
-sudo systemctl status neo4j
-
-# Access Neo4j Browser
-# http://localhost:7474
-# Default username: neo4j
-# Default password: neo4j (change on first login)
-```
-
-### Option 3: macOS Homebrew
-
-```bash
-# Install via Homebrew
-brew tap neo4j/brew
-brew install neo4j
-
-# Start Neo4j
-neo4j start
-
-# Access at http://localhost:7474
-```
-
-### Configure FOEP to Use Neo4j
-
-```yaml
-# Edit config/config.yaml
-neo4j:
-  enabled: true
-  uri: "bolt://localhost:7687"
-  username: "neo4j"
-  password: "foep-password"  # Or your password
-```
-
-### Query Neo4j Browser
-
-After running `foep-correlate`, query the graph:
-
-```cypher
-# View all evidence nodes
-MATCH (e:Evidence) RETURN e LIMIT 20;
-
-# View entity relationships
-MATCH (e:Evidence)-[:RELATED_TO]-(e2:Evidence) 
-RETURN e, e2 LIMIT 10;
-
-# Find threats
-MATCH (e:Evidence)-[:CONTAINS_THREAT]-(t:Threat) 
-RETURN e, t;
-
-# Complex correlation
-MATCH (e1:Evidence)-[:RELATED_TO*2]-(e2:Evidence)
-WHERE e1.entity_type = 'domain' AND e2.entity_type = 'ip'
-RETURN e1, e2;
-```
-
-### Troubleshooting Neo4j
-
-| Issue | Solution |
-|-------|----------|
-| **Connection refused** | Check if running: `docker ps` or `sudo systemctl status neo4j` |
-| **Port 7687 already in use** | `sudo lsof -i :7687` to find process, then stop it |
-| **Auth failed** | Reset password: `sudo neo4j-admin dbms set-initial-password` |
-| **Browser won't load** | Wait 30 seconds after start, check network: `curl http://localhost:7474` |
-| **Out of memory** | Increase heap: Edit `neo4j.conf`, set `dbms.memory.heap.max_size=2G` |
-
----
-
-## 🚨 Threat Detection-Specific Tips
-
-### Only Specific Entity Types Trigger Threat Detection
-
-✅ **CHECKED by Threat Detectors:**
-- `entity_type: "hash"` - Malware hash detection (MD5, SHA256)
-- `entity_type: "ip"` - Malicious IP detection (Shodan, AbuseIPDB)
-- `entity_type: "domain"` - C2 domain detection
-- `entity_type: "url"` - Malicious URL detection
-- `entity_type: "file"` - File behavior analysis
-- `entity_type: "command_line"` - LOLBin detection
-
-❌ **NOT CHECKED (OSINT-only):**
-- `entity_type: "username"` - GitHub/Twitter users are not threat-checked
-- `entity_type: "email"` - HIBP results are not threat-checked
-- `entity_type: "person_name"` - Names are not threat-checked
-
-### To Trigger Threat Detection
-
-**Option 1: Use Malware Hashes**
-```bash
-foep-ingest \
-  --vt-hash "5d41402abc4b2a76b9719d911017c592" \
-  --output malware_evidence.json
-# Look for threat_intel in metadata if hash is known malware
-```
-
-**Option 2: Use Suspicious Infrastructure**
-```bash
-foep-ingest \
-  --domain "command-and-control.com" \
-  --output infrastructure.json
-# Shodan may identify exposed services
-```
-
-**Option 3: Use Forensic Analysis**
-```bash
-foep-ingest \
-  --disk /path/to/disk.E01 \
-  --output forensic.json
-# File hashes extracted will be checked
-```
-
-**Option 4: Analyze with Shodan**
-```bash
-foep-ingest \
-  --shodan "192.168.1.0/24" \
-  --output network_scan.json
-# IPs will be checked against threat intelligence
-```
-
-### Why No Threats in OSINT Results?
-
-**This is NORMAL.** GitHub users, Twitter accounts, and public domains are not malicious by default. Threat detection only flags:
-- Known malware hashes
-- Botnet C2 IPs
-- Phishing domains
-- Suspicious infrastructure
-
-Public OSINT results (legitimate usernames, public domains) will NOT have threat data.
-
----
-
-## 📁 Generated JSON Files Reference
-
-### evidence.json
-**Purpose:** Raw ingested evidence  
-**Contents:** 10-50 items from OSINT sources
-**Format:**
-```json
-[
-  {
-    "evidence_id": "github::user_torvalds",
-    "entity_type": "username",
-    "entity_value": "torvalds",
-    "source": "github",
-    "credibility_score": 90,
-    "metadata": { /* source-specific data */ }
-  },
-  ...
-]
-```
-
-### correlated.json
-**Purpose:** Evidence after entity linking  
-**Format:**
-```json
-[
-  {
-    "evidence_id": "dns::domain_example.com",
-    "entity_type": "domain",
-    "metadata": {
-      "linkage_group_id": "group_0",
-      "linked_entities": ["ip_192.168.1.100"],
-      "credibility_adjustments": { "corroboration_bonus": 5 }
-    }
-  },
-  ...
-]
-```
-
-### custody_*.json
-**Purpose:** Chain of custody documentation  
-**Contents:**
-```json
-{
-  "custody_header": {
-    "case_id": "CASE-2024-001",
-    "investigator": "Your Name",
-    "generated_at": "ISO timestamp"
-  },
-  "evidence_summary": { /* Statistics */ },
-  "evidence_items": [ /* All evidence */ ]
-}
-```
-
-### threat_intelligence.json (Demo Output)
-**Purpose:** Parsed threat intelligence from 3 sources  
-**Contains:**  
-- AbuseIPDB results for IPs
-- OTX results for domains/hashes
-- Shodan infrastructure data
-
-### verdict_report.json (Demo Output)
-**Purpose:** Automated forensic verdict  
-**Contains:**
-- Verdict: MALICIOUS / SUSPICIOUS / BENIGN
-- Confidence level: 0-100%
-- Threat evidences identified
-- Actionable recommendations
-
----
-
-## 🔍 Troubleshooting Common Issues
-
-| Issue | Symptom | Solution |
-|-------|---------|----------|
-| **No threat_intel in JSON** | Evidence lacks `metadata.threat_intel` key | ✅ NORMAL for OSINT-only. See "Threat Detection-Specific Tips" above |
-| **API Rate Limited** | `429 Too Many Requests` error | Add API keys to `config/config.yaml` or wait between requests |
-| **Neo4j Connection Fails** | `Connection refused: 127.0.0.1:7687` | ✅ NOT FATAL. Start Docker or native Neo4j per section above |
-| **GitHub API Error** | `GitHub API error or timeout` | Check GitHub token in config, verify internet connection |
-| **VirusTotal Not Working** | No VT results in output | Enable and add API key to `config/config.yaml` |
-| **Disk Image Not Found** | `FileNotFoundError` for disk path | Verify disk image path is correct and readable |
-| **Module Import Error** | `ModuleNotFoundError: foep` | Run `pip install -e .` from project root |
-
----
-
-## 📊 Data Flow Diagram
-
-```
-┌─────────────────────────────────────────────────────┐
-│             FOEP PIPELINE                           │
-├─────────────────────────────────────────────────────┤
-│                                                     │
-│  SOURCE COLLECTION                                  │
-│  ├─ Forensic: Disk → Files, Hashes, Metadata      │
-│  ├─ Forensic: Memory → Running processes            │
-│  ├─ Forensic: Logs → Events, Timestamps             │
-│  ├─ OSINT: GitHub → Users, Repos, Activity          │
-│  ├─ OSINT: Twitter → Posts, Followers               │
-│  ├─ OSINT: Domain → NS, MX, DNS records             │
-│  ├─ OSINT: HIBP → Breach records                    │
-│  ├─ OSINT: VirusTotal → Hash reputation             │
-│  └─ OSINT: Shodan → Infrastructure exposure         │
-│                     ↓                                │
-│          evidence.json (Raw)                         │
-│         [10-50 items collected]                     │
-│                     ↓                                │
-│  THREAT DETECTION (Optional)                        │
-│  ├─ HashDetector: Check VM/Shodan for file hashes   │
-│  ├─ IPDetector: AbuseIPDB, Shodan for IPs           │
-│  ├─ DomainDetector: OTX, Shodan for domains         │
-│  ├─ URLDetector: VirusTotal for URLs                │
-│  └─ (Usernames/Emails: No threat check)             │
-│                     ↓                                │
-│  If threats found → metadata.threat_intel populated  │
-│  If no threats → No threat_intel key (normal)       │
-│                     ↓                                │
-│  ENTITY LINKING & CREDIBILITY                       │
-│  ├─ Extract entities (IP, domain, email, etc.)      │
-│  ├─ Link related entities (e.g., IP → Domain)       │
-│  ├─ Calculate corroboration scores                  │
-│  └─ Adjust credibility (+5 for corroboration)       │
-│                     ↓                                │
-│         correlated.json (Enhanced)                   │
-│       [Same items + linkage + scoring]              │
-│                     ↓                                │
-│  OPTIONAL: Neo4j Graph Creation                     │
-│  ├─ Create :Evidence nodes                          │
-│  ├─ Create :Incident nodes (if threats)             │
-│  └─ Create relationships (-[:RELATED_TO]->)         │
-│                     ↓                                │
-│  REPORT GENERATION                                  │
-│  ├─ HTML Report with chain of custody               │
-│  ├─ Custody JSON with evidence metadata             │
-│  ├─ Threat summary (if threats detected)            │
-│  └─ Redacted version (PII removed)                  │
-│                     ↓                                │
-│    reports/foep_report_*.html (Court-ready)         │
-│    reports/custody_*.json (Digital chain)           │
-│    reports/threat_summary.json (Analysis)           │
-│                                                     │
-└─────────────────────────────────────────────────────┘
-```
-
----
-
-## 🎯 Performance Tips
-
-- **For large disk images**: Use `--disk /path/image.E01 --output out.json --preserve=recent` to limit recent file analysis
-- **For batch processing**: Run multiple `foep-ingest` commands in parallel with different `--case-id` values
-- **For Neo4j**: Increase heap size in `neo4j.conf` if handling 1000+ evidence items
-- **For API rates**: Configure API keys in `config/config.yaml` to increase quotas
-
----
-
-## 🙏 Acknowledgements
-
-- Troy Hunt for [Have I Been Pwned](https://haveibeenpwned.com/)
-- Trail of Bits for public GitHub presence
-- Neo4j for open-source graph database
-- Shodan.io for infrastructure data
-- AlienVault OTX for threat intelligence
-
+Released under the MIT License.

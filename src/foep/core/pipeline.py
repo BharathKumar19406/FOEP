@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional, Union
 
 from foep.core.config import FOEPConfig
+from foep.core.director import AgentTask, FOEPDirector
 from foep.ingest.forensic import (
     ingest_disk_image,
     ingest_memory_dump,
@@ -22,6 +23,7 @@ from foep.normalize.schema import Evidence, ObservationType
 from foep.correlate.extractor import extract_identifiers
 from foep.correlate.linker import link_entities
 from foep.correlate.graph_db import GraphDatabase
+from foep.correlate.masking import RegionalThreatMasker
 from foep.credibility.scorer import CredibilityScorer
 from foep.report.redactor import Redactor
 from foep.report.custody import ChainOfCustody
@@ -37,7 +39,13 @@ class FOEPPipeline:
     Orchestrates ingestion, correlation, scoring, and reporting in a forensically sound manner.
     """
 
-    def __init__(self, config: FOEPConfig, case_id: str, investigator: str):
+    def __init__(
+        self,
+        config: FOEPConfig,
+        case_id: str,
+        investigator: str,
+        max_concurrency: int = 8,
+    ):
         """
         Initialize FOEP pipeline.
 
@@ -45,10 +53,12 @@ class FOEPPipeline:
             config: Validated FOEP configuration
             case_id: Unique case identifier
             investigator: Name of the investigating analyst
+            max_concurrency: Max concurrent agent tasks for Director-Agent ingestion
         """
         self.config = config
         self.case_id = case_id
         self.investigator = investigator
+        self.director = FOEPDirector(max_concurrency=max_concurrency)
         self.custody = ChainOfCustody(
             investigator=investigator,
             case_id=case_id,
@@ -56,6 +66,29 @@ class FOEPPipeline:
         )
         self.all_evidence: List[Evidence] = []
         self.threat_detections: Dict[str, Any] = {}
+        self.masking_summary: Dict[str, Any] = {}
+
+    def _tag_case_id(self, evidence_list: List[Evidence]) -> List[Evidence]:
+        tagged = []
+        for ev in evidence_list:
+            if ev.metadata.get("case_id"):
+                tagged.append(ev)
+                continue
+            metadata = dict(ev.metadata)
+            metadata["case_id"] = self.case_id
+            tagged.append(
+                Evidence(
+                    evidence_id=ev.evidence_id,
+                    entity_type=ev.entity_type,
+                    entity_value=ev.entity_value,
+                    observation_type=ev.observation_type,
+                    source=ev.source,
+                    metadata=metadata,
+                    credibility_score=ev.credibility_score,
+                    sha256_hash=ev.sha256_hash,
+                )
+            )
+        return tagged
 
     def _apply_threat_detection_to_evidence(self, evidence_list: List[Evidence]) -> List[Evidence]:
         """
@@ -153,6 +186,88 @@ class FOEPPipeline:
         logger.info(
             f"Forensic ingestion complete. Collected {len(evidence)} artefacts."
         )
+        evidence = self._tag_case_id(evidence)
+        self.all_evidence.extend(evidence)
+        return evidence
+
+    def _build_osint_tasks(
+        self,
+        social_queries: Optional[List[Dict[str, str]]] = None,
+        breach_queries: Optional[List[Dict[str, str]]] = None,
+        code_queries: Optional[List[str]] = None,
+        extra_tasks: Optional[List[AgentTask]] = None,
+    ) -> List[AgentTask]:
+        config_dict = self.config.model_dump()
+        tasks: List[AgentTask] = []
+
+        if social_queries:
+            for query in social_queries:
+                platform = query.get("platform", "").lower()
+                identifier = query.get("identifier", "")
+                if not platform or not identifier:
+                    continue
+                tasks.append(
+                    AgentTask(
+                        source=platform,
+                        label=f"social:{platform}:{identifier}",
+                        handler=collect_social_osint,
+                        args=(platform, identifier, config_dict),
+                    )
+                )
+
+        if breach_queries:
+            for query in breach_queries:
+                q = query.get("query", "")
+                q_type = query.get("type", "email")
+                if not q:
+                    continue
+                tasks.append(
+                    AgentTask(
+                        source="breaches",
+                        label=f"breach:{q_type}:{q}",
+                        handler=collect_breach_osint,
+                        args=(q, q_type, config_dict),
+                    )
+                )
+
+        if code_queries:
+            for query in code_queries:
+                tasks.append(
+                    AgentTask(
+                        source="code_repos",
+                        label=f"code:{query}",
+                        handler=collect_code_repo_osint,
+                        args=(query, config_dict),
+                    )
+                )
+
+        if extra_tasks:
+            tasks.extend(extra_tasks)
+
+        return tasks
+
+    async def run_osint_collection_async(
+        self,
+        social_queries: Optional[List[Dict[str, str]]] = None,
+        breach_queries: Optional[List[Dict[str, str]]] = None,
+        code_queries: Optional[List[str]] = None,
+        extra_tasks: Optional[List[AgentTask]] = None,
+    ) -> List[Evidence]:
+        """Collect OSINT concurrently across sources using the async Director-Agent engine."""
+        tasks = self._build_osint_tasks(
+            social_queries=social_queries,
+            breach_queries=breach_queries,
+            code_queries=code_queries,
+            extra_tasks=extra_tasks,
+        )
+        results = await self.director.dispatch(tasks)
+        evidence = self.director.collect_evidence(results)
+
+        logger.info(f"Analyzing {len(evidence)} OSINT items for threats...")
+        evidence = self._apply_threat_detection_to_evidence(evidence)
+        evidence = self._tag_case_id(evidence)
+
+        logger.info(f"OSINT collection complete. Collected {len(evidence)} items.")
         self.all_evidence.extend(evidence)
         return evidence
 
@@ -161,64 +276,23 @@ class FOEPPipeline:
         social_queries: Optional[List[Dict[str, str]]] = None,
         breach_queries: Optional[List[Dict[str, str]]] = None,
         code_queries: Optional[List[str]] = None,
+        extra_tasks: Optional[List[AgentTask]] = None,
     ) -> List[Evidence]:
         """
-        Collect OSINT from social media, breach databases, and code repositories.
-        
-        Applies threat detection to collected OSINT evidence.
-
-        Args:
-            social_queries: List of {"platform": "...", "identifier": "..."}
-            breach_queries: List of {"query": "...", "type": "email|username|domain"}
-            code_queries: List of search terms for code repositories
-
-        Returns:
-            List of collected OSINT Evidence objects.
+        Collect OSINT concurrently via FOEPDirector (synchronous entry point).
         """
-        evidence = []
-
-        if social_queries:
-            for query in social_queries:
-                platform = query.get("platform", "").lower()
-                identifier = query.get("identifier", "")
-                if not platform or not identifier:
-                    continue
-                logger.info(f"Collecting {platform} OSINT for: {identifier}")
-                try:
-                    evidence.extend(
-                        collect_social_osint(
-                            platform, identifier, self.config.model_dump()
-                        )
-                    )
-                except Exception as e:
-                    logger.error(f"Failed to collect {platform} OSINT: {e}")
-
-        if breach_queries:
-            for query in breach_queries:
-                q = query.get("query", "")
-                q_type = query.get("type", "email")
-                if not q:
-                    continue
-                logger.info(f"Searching breaches for {q_type}: {q}")
-                try:
-                    evidence.extend(
-                        collect_breach_osint(q, q_type, self.config.model_dump())
-                    )
-                except Exception as e:
-                    logger.error(f"Failed to collect breach  {e}")
-
-        if code_queries:
-            for query in code_queries:
-                logger.info(f"Searching code repos for: {query}")
-                try:
-                    evidence.extend(
-                        collect_code_repo_osint(query, self.config.model_dump())
-                    )
-                except Exception as e:
-                    logger.error(f"Failed to collect code repo  {e}")
+        tasks = self._build_osint_tasks(
+            social_queries=social_queries,
+            breach_queries=breach_queries,
+            code_queries=code_queries,
+            extra_tasks=extra_tasks,
+        )
+        results = self.director.dispatch_sync(tasks)
+        evidence = self.director.collect_evidence(results)
 
         logger.info(f"Analyzing {len(evidence)} OSINT items for threats...")
         evidence = self._apply_threat_detection_to_evidence(evidence)
+        evidence = self._tag_case_id(evidence)
 
         logger.info(f"OSINT collection complete. Collected {len(evidence)} items.")
         self.all_evidence.extend(evidence)
@@ -257,12 +331,53 @@ class FOEPPipeline:
         
         return self.threat_detections
 
-    def run_correlation_and_scoring(self) -> List[Evidence]:
-        """
-        Perform entity extraction, linking, graph persistence, and credibility scoring.
+    def run_regional_masking(
+        self,
+        evidence_list: Optional[List[Evidence]] = None,
+        focus_entities: Optional[List[str]] = None,
+        confidence_threshold: Optional[int] = None,
+        fade_factor: Optional[float] = None,
+        max_hops: Optional[int] = None,
+        isolate_cases: Optional[bool] = None,
+    ) -> List[Evidence]:
+        """Apply Regional Threat Masking to keep separate threat actors and cases distinct."""
+        target = evidence_list if evidence_list is not None else self.all_evidence
+        mask_cfg = self.config.threat_masking
+        masker = RegionalThreatMasker(
+            confidence_threshold=(
+                confidence_threshold
+                if confidence_threshold is not None
+                else mask_cfg.confidence_threshold
+            ),
+            fade_factor=(
+                fade_factor if fade_factor is not None else mask_cfg.fade_factor
+            ),
+            max_hops=max_hops if max_hops is not None else mask_cfg.max_hops,
+            isolate_cases=(
+                isolate_cases if isolate_cases is not None else mask_cfg.isolate_cases
+            ),
+        )
+        masked, summary = masker.apply(
+            target, case_id=self.case_id, focus_entities=focus_entities
+        )
+        self.masking_summary = summary
+        logger.info(
+            f"Regional Threat Masking complete: active={summary['active']}, "
+            f"faded={summary['faded']}, masked={summary['masked']}, "
+            f"case_isolated={summary['case_isolated']}"
+        )
+        if evidence_list is None:
+            self.all_evidence = masked
+        return masked
 
-        Returns:
-            List of scored and linked Evidence objects.
+    def run_correlation_and_scoring(
+        self,
+        focus_entities: Optional[List[str]] = None,
+        apply_masking: Optional[bool] = None,
+    ) -> List[Evidence]:
+        """
+        Perform entity extraction, linking, decay-and-boost scoring,
+        Regional Threat Masking, and weighted graph persistence.
         """
         if not self.all_evidence:
             logger.warning("No evidence to correlate")
@@ -277,7 +392,7 @@ class FOEPPipeline:
                 extracted_evidence.extend(extract_identifiers(ev))
             except Exception as e:
                 logger.debug(f"Failed to extract from {ev.evidence_id}: {e}")
-        all_with_extracted = self.all_evidence + extracted_evidence
+        all_with_extracted = self._tag_case_id(self.all_evidence + extracted_evidence)
         logger.info(f"Extracted {len(extracted_evidence)} additional entities")
 
         logger.info("Linking related entities...")
@@ -287,7 +402,12 @@ class FOEPPipeline:
         logger.info("Scoring evidence credibility...")
         scorer = CredibilityScorer(
             max_corroboration_bonus=self.config.credibility.max_corroboration_bonus,
+            max_threat_boost=self.config.credibility.max_threat_boost,
+            malware_boost=self.config.credibility.malware_boost,
+            c2_boost=self.config.credibility.c2_boost,
+            cve_boost=self.config.credibility.cve_boost,
             age_penalty_per_day=self.config.credibility.age_penalty_per_day,
+            age_grace_days=self.config.credibility.age_grace_days,
             max_age_penalty=self.config.credibility.max_age_penalty,
             conflict_penalty=self.config.credibility.conflict_penalty,
             min_credibility=self.config.credibility.min_credibility,
@@ -295,7 +415,18 @@ class FOEPPipeline:
         scored_evidence = scorer.score_evidence_batch(linked_evidence)
         logger.info("Credibility scoring complete")
 
-        logger.info("Persisting to graph database...")
+        do_mask = (
+            apply_masking
+            if apply_masking is not None
+            else self.config.threat_masking.enabled
+        )
+        if do_mask:
+            scored_evidence = self.run_regional_masking(
+                evidence_list=scored_evidence,
+                focus_entities=focus_entities,
+            )
+
+        logger.info("Persisting to weighted Neo4j knowledge graph...")
         try:
             with GraphDatabase(
                 uri=self.config.neo4j.uri,
@@ -303,8 +434,16 @@ class FOEPPipeline:
                 password=self.config.neo4j.password.get_secret_value(),
                 database=self.config.neo4j.database,
             ) as gdb:
-                gdb.ingest_evidence_batch(scored_evidence)
-                gdb.create_linkage_relationships(scored_evidence)
+                gdb.ingest_evidence_batch(scored_evidence, case_id=self.case_id)
+                gdb.create_linkage_relationships(
+                    scored_evidence, case_id=self.case_id
+                )
+                if do_mask:
+                    gdb.apply_regional_threat_masking(
+                        case_id=self.case_id,
+                        confidence_threshold=self.config.threat_masking.confidence_threshold,
+                        fade_factor=self.config.threat_masking.fade_factor,
+                    )
         except Exception as e:
             logger.error(f"Failed to persist to Neo4j: {e}")
 

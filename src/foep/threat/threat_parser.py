@@ -66,7 +66,7 @@ class AbuseIPDBParser(ThreatParser):
     def parse(self, evidence: Evidence, raw_data: Dict[str, Any]) -> Optional[ThreatIntelligence]:
         """Parse AbuseIPDB response data."""
         
-        if evidence.entity_type != EntityType.IP_ADDRESS:
+        if evidence.entity_type not in (EntityType.IP, EntityType.IP_ADDRESS):
             return None
         
         abuseipdb_score = raw_data.get("abuseConfidenceScore", 0)
@@ -244,7 +244,7 @@ class ShodanParser(ThreatParser):
     def parse(self, evidence: Evidence, raw_data: Dict[str, Any]) -> Optional[ThreatIntelligence]:
         """Parse Shodan exposure data."""
         
-        if evidence.entity_type != EntityType.IP_ADDRESS:
+        if evidence.entity_type not in (EntityType.IP, EntityType.IP_ADDRESS):
             return None
         
         open_ports = raw_data.get("ports", [])
